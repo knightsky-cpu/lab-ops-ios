@@ -11,7 +11,6 @@ struct RouteTests {
         #expect(DashboardRoute.graph.path == "view/graph")
         #expect(DashboardRoute.terminal.path == "view/terminal")
         #expect(DashboardRoute.accounts.path == "view/accounts")
-        #expect(DashboardRoute.conversations.path == "view/conversations")
     }
 
     @Test func routesBelongToTabs() {
@@ -20,7 +19,17 @@ struct RouteTests {
         #expect(DashboardRoute.graph.tab == .graph)
         #expect(DashboardRoute.terminal.tab == .terminal)
         #expect(DashboardRoute.accounts.tab == .more)
-        #expect(DashboardRoute.conversations.tab == .more)
+    }
+
+    @Test func moreHoldsOnlyAccounts() {
+        #expect(DashboardRoute.allCases == [.machines, .pipeline, .graph, .terminal, .accounts])
+        #expect(DashboardRoute.allCases.filter { $0.tab == .more } == [.accounts])
+    }
+
+    @Test func conversationsIsNoLongerARoute() {
+        #expect(DashboardRoute(rawValue: "conversations") == nil)
+        let url = URL(string: "https://delta.example.ts.net/view/conversations?k=abc")!
+        #expect(NavigationPolicy.route(for: url, server: server) == nil)
     }
 
     @Test func requestURLForRouteAppendsPathAndKey() {

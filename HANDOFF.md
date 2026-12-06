@@ -8,15 +8,15 @@ Written 2026-12-06, when the first build session was archived. This file is enou
 
 | Area | State | Where |
 |---|---|---|
-| Five native tabs | Machines, Pipeline, Graph, Terminal, More. More holds Accounts & Usage and Conversations (web screens) and Settings (native). | `LabOps/RootView.swift` |
-| Routing | Each web tab loads `<base>/view/<name>` (`machines`, `pipeline`, `graph`, `terminal`, `accounts`, `conversations`), with `k=<key>` added only if a key is set. A base address that names a page (ends in a file name, such as `option-d-tree-ring.html`) is shown on every tab, for layout checks. | `LabOps/ServerConfig.swift` (`DashboardRoute`, `requestURL(for:)`, `isSinglePage`) |
+| Five native tabs | Machines, Pipeline, Graph, Terminal, More. More holds Accounts & Usage (web screen) and Settings (native). Conversations was removed on 2026-12-06 (owner decision). | `LabOps/RootView.swift` |
+| Routing | Each web tab loads `<base>/view/<name>` (`machines`, `pipeline`, `graph`, `terminal`, `accounts`), with `k=<key>` added only if a key is set. A base address that names a page (ends in a file name, such as `option-d-tree-ring.html`) is shown on every tab, for layout checks. | `LabOps/ServerConfig.swift` (`DashboardRoute`, `requestURL(for:)`, `isSinglePage`) |
 | Link handling | A same-origin link to another view switches tabs and keeps its path and query. Other origins, `target=_blank` and `mailto:`/`tel:` links open outside the app. No JavaScript bridge. | `LabOps/WebViewDelegate.swift`, `NavigationPolicy` |
 | One web view per screen | `AppModel` owns one `WebPane` per route. A pane loads on first view, then keeps its state across tab switches, folds and rotations. All panes share one website data store. | `LabOps/AppModel.swift`, `LabOps/WebPane.swift` |
 | Behaviour | Pull to refresh; reload on return only after more than 30 s away or a failed load (hidden tabs reload when next shown); offline, untrusted-certificate and rejected (401/403/404) screens; Settings by two-finger long press, the More tab, a Home-screen quick action or ⌘,; ⌘R reloads. | `PLAN.md` §3, §11 |
 | Keychain | The address and the optional key are stored on this device only, never synced. | `LabOps/KeychainStore.swift` |
 | Duo side bar | iOS itself places the native `TabView` in the Duo's side system bar: folded portrait (right), folded landscape (left), unfolded landscape (right). Unfolded portrait uses the standard bottom tab bar. Verified in the real app; no page reloads on fold, unfold or rotation. | `PLAN.md` §11 (spike table and five-tab results) |
 | Safe areas | Default: the web view stays inside the safe area. The *Page handles safe areas* setting switches to edge-to-edge with `env(safe-area-inset-*)` passed through per edge. Measured in all six postures. | `PLAN.md` §4, §10 |
-| Tests | 39 Swift Testing tests (address checks, request URLs, routes, link policy, load-failure mapping, return rule, Keychain). All pass on the Duo and iPhone 18 Pro simulators. | `LabOpsTests/` |
+| Tests | 41 Swift Testing tests (address checks, request URLs, routes, link policy, load-failure mapping, return rule, Keychain). All pass on the Duo and iPhone 18 Pro simulators. | `LabOpsTests/` |
 
 **Build and signing.**
 - Automatic signing. The committed `Config/Base.xcconfig` holds a placeholder bundle ID and ends with `#include? "Signing.local.xcconfig"`.
@@ -35,7 +35,6 @@ Written 2026-12-06, when the first build session was archived. This file is enou
 
 | Item | Waits on | Notes |
 |---|---|---|
-| **Remove Conversations** (owner decision, 2026-12-06: the conversation picker is no longer a requirement) | Nothing; do it first when work resumes | Remove the More → Conversations item and the `conversations` route, and update the routing tests and the D11/D13 rows in `PLAN.md`. More keeps Accounts & Usage and Settings. |
 | The dashboard's `/view/*` pages (P4a) | Codex building them in the dashboard repository (`agent-dashboard`, outside this repo), reviewed by the dashboard session | The app side is done. Contract: `PLAN.md` §8 item 5 and §11. Each page has no top navigation of its own and links between views with plain same-origin links. Then test every tab against the real pages. |
 | Face ID device key for terminal step-up (D10) | The terminal phase, and experiment E35 in the dashboard proposal | Nothing is built. Design: `PLAN.md` §5, a Secure Enclave key, server-shown pairing code and one narrow "sign this challenge" handler (the only allowed bridge). |
 | Pointing the app at the Delta's HTTPS name | The dashboard server's migration to the Delta (`tailscale serve`, never Funnel) | The owner types `https://<name>.ts.net/` in Settings. Then verify that ATS accepts the certificate with no exceptions (`PLAN.md` §7 item 4). Keep the address configurable; never hard-code it. |

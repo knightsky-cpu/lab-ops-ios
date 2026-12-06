@@ -115,12 +115,12 @@ enum ReturnPolicy {
 
 // MARK: Tabs and per-view routes (PLAN.md section 11, D11–D13)
 
-/// The five tabs. Accounts and Conversations live under More, next to native Settings.
+/// The five tabs. Accounts lives under More, next to native Settings.
 enum AppTab: Hashable, Sendable { case machines, pipeline, graph, terminal, more }
 
 /// One focused dashboard page per screen, served by the dashboard under `view/<name>`.
 enum DashboardRoute: String, CaseIterable, Hashable, Sendable {
-    case machines, pipeline, graph, terminal, accounts, conversations
+    case machines, pipeline, graph, terminal, accounts
 
     var path: String { "view/" + rawValue }
 
@@ -130,7 +130,7 @@ enum DashboardRoute: String, CaseIterable, Hashable, Sendable {
         case .pipeline: .pipeline
         case .graph: .graph
         case .terminal: .terminal
-        case .accounts, .conversations: .more
+        case .accounts: .more
         }
     }
 
@@ -141,7 +141,6 @@ enum DashboardRoute: String, CaseIterable, Hashable, Sendable {
         case .graph: "Mission Graph"
         case .terminal: "Terminal"
         case .accounts: "Accounts & Usage"
-        case .conversations: "Conversations"
         }
     }
 }

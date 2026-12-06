@@ -152,7 +152,7 @@ Both modes re-lay out live. The web view stays the same instance across fold, un
 2. Serve the dashboard on the Delta over Tailscale HTTPS (`tailscale serve`, never Funnel), with the `.ts.net` name in the server's allowed `Host` list. Tell the owner the final address for the app's Settings.
 3. Decide whether the Delta server keeps the `?k=` key. The app works either way.
 4. For the future terminal: inputs set `autocapitalize` and `autocorrect` off. For the terminal step-up, see section 5 (D10, the Face ID device key).
-5. **Per-view routes (D13).** One focused page per tab, so no tab is one long page: `/view/machines`, `/view/pipeline`, `/view/graph`, `/view/terminal`, `/view/accounts`, `/view/conversations`.
+5. **Per-view routes (D13).** One focused page per tab, so no tab is one long page: `/view/machines`, `/view/pipeline`, `/view/graph`, `/view/terminal`, `/view/accounts`. (`/view/conversations` was dropped on 2026-12-06: the owner no longer needs the conversation picker.)
    - Each page drops its own top-level navigation, because the app draws the tabs.
    - Links between views are plain same-origin links; the app switches tabs for them.
    - The dashboard session builds these routes; this app does not.
@@ -172,9 +172,9 @@ Both modes re-lay out live. The web view stays the same instance across fold, un
 | D9 | Delta address | the Delta's MagicDNS name, or a dedicated fixed Tailscale name | **Yours to set later**: the app only needs it entered in Settings |
 | D10 | Terminal step-up inside the app | routes (a)–(d) in section 5 | **(d) a native Face ID device key** (Secure Enclave, paired once by a server-shown code, one "sign this challenge" bridge), with passkeys staying in Safari and the PWA. The owner's decision, relayed by the dashboard session; proposal D59(d), experiment E35. Built in the terminal phase, nothing now |
 
-| D11 | App structure | (a) one web view showing the whole dashboard (as built in section 10); (b) five native tabs, each a focused screen | **(b), the owner's decision** (section 11) |
+| D11 | App structure | (a) one web view showing the whole dashboard (as built in section 10); (b) five native tabs, each a focused screen | **(b), the owner's decision** (section 11). More holds Accounts & Usage and Settings; Conversations was removed on 2026-12-06 (owner decision) |
 | D12 | Where the tabs and controls sit on the folded Duo | (a) a native `TabView`, which iOS itself places in the right-side system bar (measured in section 11); (b) a custom trailing rail beside the bar; (c) force the standard bottom tab bar | **(a)**. The system does it with no custom code; (b) is not needed |
-| D13 | Tab content | (a) one web view per tab, each on its own dashboard route; (b) native screens | **(a)** for Machines, Pipeline, Mission Graph, Terminal, Accounts and Conversations. Settings stays native. I will say first if a tab ever needs to go native |
+| D13 | Tab content | (a) one web view per tab, each on its own dashboard route; (b) native screens | **(a)** for Machines, Pipeline, Mission Graph, Terminal and Accounts. Settings stays native. Conversations (`/view/conversations`) was dropped on 2026-12-06 (owner decision). I will say first if a tab ever needs to go native |
 
 ## 11. Amendment 2: five tabs, one focused screen each (owner's decision, relayed by the dashboard session)
 
@@ -186,7 +186,7 @@ The owner wants no single crowded surface and no long scrolling. Each area gets 
 | **Pipeline** | Event bus and the Plan, Build, Review, Merge and Approval columns | `/view/pipeline` |
 | **Mission Graph** | One screen with the Tree / Ring switch (Command Tree / Signal Matrix); each graph uses the full screen | `/view/graph` |
 | **Terminal** | Terminal access (terminal phase; D10 step-up) | `/view/terminal` |
-| **More** | Accounts & usage (`/view/accounts`), Conversations (`/view/conversations`), and Settings (native) | — |
+| **More** | Accounts & usage (`/view/accounts`) and Settings (native). Conversations was dropped on 2026-12-06 (owner decision) | — |
 
 **How the shell changes (after approval, and after D12):**
 - **Tabs.** A native SwiftUI `TabView` built with the `Tab` API. Each web tab hosts its own `WKWebView`, created the first time the tab opens and then kept, so switching tabs keeps scroll position and terminal state.
@@ -226,7 +226,7 @@ Tested with a throwaway five-tab SwiftUI app (`Tab` API; toolbar items in `.topB
 - Each tab's web view sits inside the content area the system leaves, so the web view's safe-area behaviour (section 4) applies unchanged.
 
 **Five-tab build: results (2026-12-06).**
-- **Structure.** `AppModel` (server, tabs, Settings) with one `WebPane` per route, each holding its own `WKWebView`. All panes share one website data store. Web tabs have no navigation bar, so each page gets the full height. More is a native list: Accounts & Usage and Conversations as web screens, and Settings.
+- **Structure.** `AppModel` (server, tabs, Settings) with one `WebPane` per route, each holding its own `WKWebView`. All panes share one website data store. Web tabs have no navigation bar, so each page gets the full height. More is a native list: Accounts & Usage as a web screen, and Settings. (Conversations was removed on 2026-12-06.)
 - **Tests.** 39 unit tests pass, including 9 new route tests: route paths and tabs, per-route URLs with the key, base addresses with and without a sub-path, single-page mode, and link-to-route detection.
 - **Checked against a local per-route test site on the Duo simulator:**
   - Each tab loads its own `/view/<name>`.
