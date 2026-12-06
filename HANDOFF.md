@@ -35,6 +35,7 @@ Written 2026-12-06, when the first build session was archived. This file is enou
 
 | Item | Waits on | Notes |
 |---|---|---|
+| **Remove Conversations** (owner decision, 2026-12-06: the conversation picker is no longer a requirement) | Nothing; do it first when work resumes | Remove the More → Conversations item and the `conversations` route, and update the routing tests and the D11/D13 rows in `PLAN.md`. More keeps Accounts & Usage and Settings. |
 | The dashboard's `/view/*` pages (P4a) | Codex building them in the dashboard repository (`agent-dashboard`, outside this repo), reviewed by the dashboard session | The app side is done. Contract: `PLAN.md` §8 item 5 and §11. Each page has no top navigation of its own and links between views with plain same-origin links. Then test every tab against the real pages. |
 | Face ID device key for terminal step-up (D10) | The terminal phase, and experiment E35 in the dashboard proposal | Nothing is built. Design: `PLAN.md` §5, a Secure Enclave key, server-shown pairing code and one narrow "sign this challenge" handler (the only allowed bridge). |
 | Pointing the app at the Delta's HTTPS name | The dashboard server's migration to the Delta (`tailscale serve`, never Funnel) | The owner types `https://<name>.ts.net/` in Settings. Then verify that ATS accepts the certificate with no exceptions (`PLAN.md` §7 item 4). Keep the address configurable; never hard-code it. |
