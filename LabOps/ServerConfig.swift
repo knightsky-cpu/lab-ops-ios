@@ -1,0 +1,114 @@
+import Foundation
+
+/// Why an address typed in Settings was refused.
+enum AddressError: Error, Equatable {
+    case empty, missingHost, unsupportedScheme, insecureScheme, containsKey
+}
+
+/// The dashboard server the app shows: its base address and an optional access key.
+/// The key is sent as `k=` because the page re-sends `location.search` on its own fetches.
+struct ServerConfig: Equatable, Sendable {
+    let baseURL: URL
+    let accessKey: String?
+
+    private static let localHosts: Set<String> = ["localhost", "127.0.0.1", "::1", "[::1]"]
+
+    /// Checks an address typed by the owner. Release builds accept HTTPS only; Debug builds
+    /// also accept plain HTTP to this machine (`allowLocalHTTP`), for the simulator.
+    static func validate(address: String, allowLocalHTTP: Bool) throws(AddressError) -> URL {
+        let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw .empty }
+        guard let parts = URLComponents(string: text),
+              let scheme = parts.scheme?.lowercased(),
+              scheme == "https" || scheme == "http" else { throw .unsupportedScheme }
+        guard let host = parts.host?.lowercased(), !host.isEmpty else { throw .missingHost }
+        if scheme == "http" && !(allowLocalHTTP && localHosts.contains(host)) {
+            throw .insecureScheme
+        }
+        if parts.queryItems?.contains(where: { $0.name == "k" }) == true { throw .containsKey }
+        guard let url = parts.url else { throw .missingHost }
+        return url
+    }
+
+    /// The URL to load: the base address with `k=<key>` appended when a key is set.
+    var requestURL: URL {
+        guard let key = accessKey, !key.isEmpty,
+              var parts = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return baseURL }
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        let encoded = key.addingPercentEncoding(withAllowedCharacters: unreserved) ?? key
+        let existing = parts.percentEncodedQuery.map { $0.isEmpty ? "" : $0 + "&" } ?? ""
+        parts.percentEncodedQuery = existing + "k=" + encoded
+        return parts.url ?? baseURL
+    }
+
+    /// Scheme, host and port of a URL, with default ports filled in.
+    static func origin(of url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), let host = url.host()?.lowercased() else { return nil }
+        let port = url.port ?? (scheme == "https" ? 443 : scheme == "http" ? 80 : -1)
+        return "\(scheme)://\(host):\(port)"
+    }
+
+    func isSameOrigin(_ url: URL) -> Bool {
+        guard let mine = Self.origin(of: baseURL) else { return false }
+        return Self.origin(of: url) == mine
+    }
+}
+
+enum NavigationDecision: Equatable { case allow, openExternally }
+enum NewWindowDecision: Equatable { case loadInPlace, openExternally }
+
+/// Which navigations stay in the app and which open outside it (PLAN.md section 3).
+enum NavigationPolicy {
+    private static let internalSchemes: Set<String> = ["about", "blob", "data", "javascript"]
+
+    static func decide(url: URL, isMainFrame: Bool, server: ServerConfig) -> NavigationDecision {
+        let scheme = url.scheme?.lowercased() ?? ""
+        if scheme == "http" || scheme == "https" {
+            if !isMainFrame { return .allow }
+            return server.isSameOrigin(url) ? .allow : .openExternally
+        }
+        return internalSchemes.contains(scheme) ? .allow : .openExternally
+    }
+
+    /// `target=_blank` and `window.open`: same-origin pages load in place, the rest open outside.
+    static func decideNewWindow(url: URL, server: ServerConfig) -> NewWindowDecision {
+        server.isSameOrigin(url) ? .loadInPlace : .openExternally
+    }
+}
+
+/// What a failed main-frame load means for the owner.
+enum LoadFailure: Equatable {
+    case unreachable, untrustedCertificate, other
+
+    /// Returns nil for errors that are not failures, such as a cancelled load.
+    static func classify(_ error: any Error) -> LoadFailure? {
+        let ns = error as NSError
+        if ns.domain == "WebKitErrorDomain" && ns.code == 102 { return nil } // load handed off or cancelled by policy
+        guard ns.domain == NSURLErrorDomain else { return .other }
+        switch URLError.Code(rawValue: ns.code) {
+        case .cancelled:
+            return nil
+        case .cannotConnectToHost, .timedOut, .cannotFindHost, .notConnectedToInternet,
+             .networkConnectionLost, .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed:
+            return .unreachable
+        case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot,
+             .serverCertificateNotYetValid, .secureConnectionFailed, .clientCertificateRejected,
+             .clientCertificateRequired, .appTransportSecurityRequiresSecureConnection:
+            return .untrustedCertificate
+        default:
+            return .other
+        }
+    }
+
+    /// Statuses the server uses to refuse an address or key (`live.py` answers 404).
+    static func isRejection(status: Int) -> Bool { [401, 403, 404].contains(status) }
+}
+
+/// Whether to reload when the app comes back to the foreground (PLAN.md D4).
+enum ReturnPolicy {
+    static let threshold: TimeInterval = 30
+
+    static func shouldReload(awayFor: TimeInterval, lastLoadFailed: Bool) -> Bool {
+        lastLoadFailed || awayFor > threshold
+    }
+}

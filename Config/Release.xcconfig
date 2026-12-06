@@ -1,0 +1,4 @@
+#include "Base.xcconfig"
+// Release: no App Transport Security exceptions (HTTPS only), no debug probe page.
+INFOPLIST_FILE = Config/Info.plist
+EXCLUDED_SOURCE_FILE_NAMES = SafeAreaProbe.html

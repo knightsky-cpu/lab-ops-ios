@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Safe-area probe</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0b0b0e; color: #e8e8ee;
+    font: 15px/1.4 ui-monospace, Menlo, monospace; }
+  /* Each band is exactly as thick as its own inset, so asymmetric insets are visible. */
+  .band { position: fixed; background: rgba(255, 64, 64, .55); }
+  .top    { top: 0; left: 0; right: 0; height: env(safe-area-inset-top); }
+  .bottom { bottom: 0; left: 0; right: 0; height: env(safe-area-inset-bottom); }
+  .left   { top: 0; bottom: 0; left: 0; width: env(safe-area-inset-left); background: rgba(64, 160, 255, .55); }
+  .right  { top: 0; bottom: 0; right: 0; width: env(safe-area-inset-right); background: rgba(64, 255, 128, .55); }
+  .safe { position: fixed; box-sizing: border-box; border: 2px dashed #ffd84a;
+    top: env(safe-area-inset-top); right: env(safe-area-inset-right);
+    bottom: env(safe-area-inset-bottom); left: env(safe-area-inset-left);
+    display: grid; place-items: center; text-align: center; padding: 8px; }
+  #m { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top) env(safe-area-inset-right)
+       env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  b { color: #ffd84a; }
+</style>
+</head>
+<body>
+<div class="band top"></div><div class="band bottom"></div>
+<div class="band left"></div><div class="band right"></div>
+<div class="safe"><div>
+  <div><b>Safe-area probe</b></div>
+  <div id="out">…</div>
+  <div style="opacity:.6;margin-top:6px">red top/bottom · blue left · green right</div>
+</div></div>
+<div id="m"></div>
+<script>
+  const m = document.getElementById('m');
+  function show() {
+    const s = getComputedStyle(m);
+    const v = k => Math.round(parseFloat(s[k]) || 0);
+    document.getElementById('out').innerHTML =
+      `viewport <b>${innerWidth}×${innerHeight}</b><br>` +
+      `top <b>${v('paddingTop')}</b> right <b>${v('paddingRight')}</b><br>` +
+      `bottom <b>${v('paddingBottom')}</b> left <b>${v('paddingLeft')}</b><br>` +
+      `loaded <b>${new Date(performance.timeOrigin).toLocaleTimeString()}</b>`;
+  }
+  addEventListener('resize', show);
+  show();
+</script>
+</body>
+</html>
