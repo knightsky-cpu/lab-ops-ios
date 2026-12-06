@@ -112,3 +112,74 @@ enum ReturnPolicy {
         lastLoadFailed || awayFor > threshold
     }
 }
+
+// MARK: Tabs and per-view routes (PLAN.md section 11, D11–D13)
+
+/// The five tabs. Accounts and Conversations live under More, next to native Settings.
+enum AppTab: Hashable, Sendable { case machines, pipeline, graph, terminal, more }
+
+/// One focused dashboard page per screen, served by the dashboard under `view/<name>`.
+enum DashboardRoute: String, CaseIterable, Hashable, Sendable {
+    case machines, pipeline, graph, terminal, accounts, conversations
+
+    var path: String { "view/" + rawValue }
+
+    var tab: AppTab {
+        switch self {
+        case .machines: .machines
+        case .pipeline: .pipeline
+        case .graph: .graph
+        case .terminal: .terminal
+        case .accounts, .conversations: .more
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .machines: "Machines"
+        case .pipeline: "Pipeline"
+        case .graph: "Mission Graph"
+        case .terminal: "Terminal"
+        case .accounts: "Accounts & Usage"
+        case .conversations: "Conversations"
+        }
+    }
+}
+
+extension ServerConfig {
+    /// An address that names a page (such as the workshop prototype) is shown on every
+    /// tab as it is; an address that names a folder gets each tab's route appended.
+    var isSinglePage: Bool { baseURL.lastPathComponent.contains(".") }
+
+    /// The base path the routes hang off, always ending in "/".
+    private var routeBasePath: String {
+        let path = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)?.path ?? ""
+        return path.hasSuffix("/") ? path : path + "/"
+    }
+
+    func requestURL(for route: DashboardRoute) -> URL {
+        guard !isSinglePage, var parts = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            return requestURL
+        }
+        parts.path = routeBasePath + route.path
+        let routed = ServerConfig(baseURL: parts.url ?? baseURL, accessKey: accessKey)
+        return routed.requestURL
+    }
+
+    /// The route a same-origin URL points at, if any.
+    func route(forPath path: String) -> DashboardRoute? {
+        guard !isSinglePage else { return nil }
+        let prefix = routeBasePath + "view/"
+        guard path.hasPrefix(prefix) else { return nil }
+        let name = path.dropFirst(prefix.count).split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
+        return DashboardRoute(rawValue: name)
+    }
+}
+
+extension NavigationPolicy {
+    /// Which tab's route a link leads to, so the app can switch tabs instead of loading it in place.
+    static func route(for url: URL, server: ServerConfig) -> DashboardRoute? {
+        guard server.isSameOrigin(url) else { return nil }
+        return server.route(forPath: url.path())
+    }
+}

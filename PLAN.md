@@ -1,6 +1,6 @@
 # Lab Ops iOS app shell: plan
 
-Version 1.1, 2026-12-06, amended the same day: D10 is a native Face ID device key (section 5); amendment 2 adds five tabs (section 11, D11–D13). Status: **v1.1 approved and built (section 10); D10 and amendment 2 await owner approval; D12 is answered by the spike (section 11).**
+Version 1.1, 2026-12-06, amended the same day: D10 is a native Face ID device key (section 5); amendment 2 adds five tabs (section 11, D11–D13). Status: **all decisions D1–D13 approved by the owner; the five-tab app is built and verified on the simulator (sections 10 and 11).**
 
 Version 1.1 follows the owner's correction: the app's server is the **Delta** (always-on Ubuntu machine), reached by a **stable Tailscale HTTPS name** (`https://<name>.ts.net/`, still to be decided). The dashboard moves to the Delta before the app is pointed at any server. Moving the dashboard is another session's job. The Alpha's `http://<tailnet IP>:8790` server is not the app's target.
 
@@ -224,6 +224,22 @@ Tested with a throwaway five-tab SwiftUI app (`Tab` API; toolbar items in `.topB
 - Put per-screen actions (reload, Settings) in `.topBarTrailing` or `.primaryAction`, never `.bottomBar`, which disappears when the tab bar is at the bottom.
 - Keep them to two or three per screen: folded landscape collapses them into "…".
 - Each tab's web view sits inside the content area the system leaves, so the web view's safe-area behaviour (section 4) applies unchanged.
+
+**Five-tab build: results (2026-12-06).**
+- **Structure.** `AppModel` (server, tabs, Settings) with one `WebPane` per route, each holding its own `WKWebView`. All panes share one website data store. Web tabs have no navigation bar, so each page gets the full height. More is a native list: Accounts & Usage and Conversations as web screens, and Settings.
+- **Tests.** 39 unit tests pass, including 9 new route tests: route paths and tabs, per-route URLs with the key, base addresses with and without a sub-path, single-page mode, and link-to-route detection.
+- **Checked against a local per-route test site on the Duo simulator:**
+  - Each tab loads its own `/view/<name>`.
+  - A link to another view switches tabs and keeps its query (`/view/graph/?mode=ring`).
+  - A link to `/view/accounts` opens More → Accounts & Usage.
+  - Switching back to a tab keeps its page, with no reload.
+- **Postures.**
+  - Folded: the tabs sit in the right-side bar in portrait and in the left-side bar in landscape. The More back button sits in the bar too.
+  - Unfolded landscape: tabs are in the right-side bar.
+  - Unfolded portrait: the standard bottom tab bar.
+  - No page reloaded across fold, unfold or rotation.
+- **Single-page addresses.** An address that names a page, such as the workshop prototype, shows that page on every tab, so layout checks still work before the dashboard serves `/view/*`.
+- **GitHub.** The repo is on GitHub with one clean commit, authored with a noreply identity. A local pre-push hook blocks personal details and secrets.
 
 ## 10. Results (2026-12-06)
 

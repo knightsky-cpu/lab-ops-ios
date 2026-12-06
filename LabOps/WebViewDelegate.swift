@@ -1,27 +1,33 @@
 import UIKit
 import WebKit
 
-/// Navigation and UI delegate for the dashboard web view. No script message handlers
+/// Navigation and UI delegate for one pane's web view. No script message handlers
 /// and no injected scripts: the page cannot call native code.
 @MainActor
 final class WebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
-    weak var model: DashboardModel?
+    weak var pane: WebPane?
+    private var app: AppModel? { pane?.app }
 
     // MARK: Navigation policy
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard let model, let url = navigationAction.request.url else { return .cancel }
+        guard let pane, let app, let url = navigationAction.request.url else { return .cancel }
         if url.isFileURL {
             // Only the bundled probe page (Debug) is ever loaded from a file.
             return url.standardizedFileURL.path.hasPrefix(Bundle.main.bundleURL.standardizedFileURL.path) ? .allow : .cancel
         }
-        guard let server = model.config else { return .cancel }
+        guard let server = app.config else { return .cancel }
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
         switch NavigationPolicy.decide(url: url, isMainFrame: isMainFrame, server: server) {
         case .allow:
+            // A link to another tab's view switches to that tab instead of loading here.
+            if isMainFrame, let route = NavigationPolicy.route(for: url, server: server), route != pane.route {
+                app.open(route, url: url)
+                return .cancel
+            }
             return .allow
         case .openExternally:
-            model.openExternally(url, from: webView)
+            app.openExternally(url, from: webView)
             return .cancel
         }
     }
@@ -30,7 +36,7 @@ final class WebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, UIGes
         if navigationResponse.isForMainFrame,
            let http = navigationResponse.response as? HTTPURLResponse,
            LoadFailure.isRejection(status: http.statusCode) {
-            model?.serverRejected(status: http.statusCode)
+            pane?.serverRejected(status: http.statusCode)
             return .cancel
         }
         return .allow
@@ -39,37 +45,43 @@ final class WebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, UIGes
     // MARK: Navigation progress
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        model?.navigationStarted()
+        pane?.navigationStarted()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        model?.navigationFinished()
+        pane?.navigationFinished()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
-        model?.navigationFailed(error)
+        pane?.navigationFailed(error)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
-        model?.navigationFailed(error)
+        pane?.navigationFailed(error)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        model?.contentProcessTerminated()
+        pane?.contentProcessTerminated()
     }
 
     // MARK: New windows and JavaScript panels
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        guard let model, let url = navigationAction.request.url else { return nil }
-        guard let server = model.config, url.scheme == "http" || url.scheme == "https" else {
-            model.openExternally(url, from: webView)
+        guard let app, let url = navigationAction.request.url else { return nil }
+        guard let server = app.config, url.scheme == "http" || url.scheme == "https" else {
+            app.openExternally(url, from: webView)
             return nil
         }
         switch NavigationPolicy.decideNewWindow(url: url, server: server) {
-        case .loadInPlace: webView.load(navigationAction.request)
-        case .openExternally: model.openExternally(url, from: webView)
+        case .loadInPlace:
+            if let route = NavigationPolicy.route(for: url, server: server), route != pane?.route {
+                app.open(route, url: url)
+            } else {
+                webView.load(navigationAction.request)
+            }
+        case .openExternally:
+            app.openExternally(url, from: webView)
         }
         return nil
     }
@@ -115,7 +127,7 @@ final class WebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, UIGes
     // MARK: Two-finger long press opens Settings (PLAN.md D5)
 
     @objc func openSettingsGesture(_ gesture: UILongPressGestureRecognizer) {
-        if gesture.state == .began { model?.showingSettings = true }
+        if gesture.state == .began { app?.showingSettings = true }
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @Bindable var model: DashboardModel
+    @Bindable var app: AppModel
     @Environment(\.dismiss) private var dismiss
 
     @State private var address: String
@@ -10,9 +10,9 @@ struct SettingsView: View {
     @State private var error: String?
     @State private var confirmingClear = false
 
-    init(model: DashboardModel) {
-        self.model = model
-        _address = State(initialValue: model.config?.baseURL.absoluteString ?? "")
+    init(app: AppModel) {
+        self.app = app
+        _address = State(initialValue: app.config?.baseURL.absoluteString ?? "")
     }
 
     var body: some View {
@@ -31,11 +31,11 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    SecureField(model.hasKey ? "Key saved. Type to replace it" : "Optional", text: $newKey)
+                    SecureField(app.hasKey ? "Key saved. Type to replace it" : "Optional", text: $newKey)
                         .textContentType(.password)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    if model.hasKey {
+                    if app.hasKey {
                         Toggle("Remove saved key", isOn: $removeKey)
                     }
                 } header: {
@@ -45,7 +45,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Page handles safe areas", isOn: $model.pageHandlesSafeAreas)
+                    Toggle("Page handles safe areas", isOn: $app.pageHandlesSafeAreas)
                 } header: {
                     Text("Display")
                 } footer: {
@@ -64,7 +64,7 @@ struct SettingsView: View {
                         address = "http://localhost:8795/option-d-tree-ring.html"
                     }
                     Button("Show safe-area probe") {
-                        model.showProbe()
+                        app.showProbe()
                         dismiss()
                     }
                 }
@@ -80,7 +80,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if model.config != nil {
+                if app.config != nil {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
                     }
@@ -91,19 +91,19 @@ struct SettingsView: View {
             }
             .confirmationDialog("Clear website data?", isPresented: $confirmingClear, titleVisibility: .visible) {
                 Button("Clear", role: .destructive) {
-                    Task { await model.clearWebsiteData() }
+                    Task { await app.clearWebsiteData() }
                 }
             } message: {
                 Text("You'll need to pair or sign in again where the dashboard asks for it.")
             }
         }
-        .interactiveDismissDisabled(model.config == nil)
+        .interactiveDismissDisabled(app.config == nil)
     }
 
     private func save() {
-        let change: DashboardModel.KeyChange =
+        let change: AppModel.KeyChange =
             !newKey.isEmpty ? .set(newKey) : (removeKey ? .remove : .keep)
-        if let message = model.applySettings(address: address, key: change) {
+        if let message = app.applySettings(address: address, key: change) {
             error = message
         } else {
             newKey = ""

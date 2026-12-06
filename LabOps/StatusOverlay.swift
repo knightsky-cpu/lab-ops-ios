@@ -4,24 +4,31 @@ import SwiftUI
 /// certificate, rejected address or key, and other failures. Laid out by available
 /// space only, inside the safe area.
 struct StatusOverlay: View {
-    let model: DashboardModel
+    let pane: WebPane
+    let app: AppModel
 
     var body: some View {
-        switch model.phase {
-        case .ready:
+        if app.config == nil {
+            card(symbol: "server.rack",
+                 title: "Set up Lab Ops",
+                 message: "Enter your dashboard's address in Settings.",
+                 retry: false)
+        } else {
+            phaseView
+        }
+    }
+
+    @ViewBuilder private var phaseView: some View {
+        switch pane.phase {
+        case .ready, .idle:
             EmptyView()
         case .loading:
-            if !model.hasContent {
+            if !pane.hasContent {
                 ProgressView()
                     .controlSize(.large)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.labOpsBackground)
             }
-        case .needsSetup:
-            card(symbol: "server.rack",
-                 title: "Set up Lab Ops",
-                 message: "Enter your dashboard's address in Settings.",
-                 retry: false)
         case .unreachable:
             card(symbol: "network.slash",
                  title: "Can't reach the lab server",
@@ -57,7 +64,7 @@ struct StatusOverlay: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            if let host = model.config?.baseURL.host() {
+            if let host = app.config?.baseURL.host() {
                 Text(host)
                     .font(.footnote.monospaced())
                     .foregroundStyle(.tertiary)
@@ -65,10 +72,10 @@ struct StatusOverlay: View {
             }
             HStack(spacing: 12) {
                 if retry {
-                    Button("Retry") { model.load() }
+                    Button("Retry") { pane.load() }
                         .buttonStyle(.borderedProminent)
                 }
-                Button("Settings") { model.showingSettings = true }
+                Button("Settings") { app.showingSettings = true }
                     .buttonStyle(.bordered)
             }
             .padding(.top, 4)
