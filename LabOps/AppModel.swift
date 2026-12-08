@@ -24,6 +24,9 @@ final class AppModel {
 
     var hasKey: Bool { !(config?.accessKey ?? "").isEmpty }
 
+    /// The lab terminal: the dashboard's host on port 8443 (D10). Nil without an HTTPS dashboard.
+    var terminalURL: URL? { config.flatMap { TerminalAddress.url(forDashboard: $0.baseURL) } }
+
     /// The route on screen now, if the visible screen is a web page.
     var visibleRoute: DashboardRoute? {
         switch selectedTab {

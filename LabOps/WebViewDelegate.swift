@@ -1,8 +1,8 @@
 import UIKit
 import WebKit
 
-/// Navigation and UI delegate for one pane's web view. No script message handlers
-/// and no injected scripts: the page cannot call native code.
+/// Navigation and UI delegate for one pane's web view. No injected scripts. The only
+/// script message handler is the Terminal tab's Touch ID bridge (DeviceKeyBridge, D10).
 @MainActor
 final class WebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
     weak var pane: WebPane?
@@ -18,6 +18,14 @@ final class WebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, UIGes
         }
         guard let server = app.config else { return .cancel }
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+        if pane.route == .terminal {
+            // The terminal tab stays on the terminal's origin; anything else opens outside.
+            if !isMainFrame || TerminalAddress.webOrigin(of: url) == app.terminalURL.flatMap(TerminalAddress.webOrigin(of:)) {
+                return .allow
+            }
+            app.openExternally(url, from: webView)
+            return .cancel
+        }
         switch NavigationPolicy.decide(url: url, isMainFrame: isMainFrame, server: server) {
         case .allow:
             // A link to another tab's view switches to that tab instead of loading here.

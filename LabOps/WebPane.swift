@@ -30,12 +30,21 @@ final class WebPane {
         configuration.websiteDataStore = .default() // shared by every tab: one cookie or pairing covers all
         configuration.allowsInlineMediaPlayback = true
         configuration.dataDetectorTypes = []
+        if route == .terminal {
+            // The one bridge (D10): only the Terminal tab's page can ask for a Touch ID
+            // signature, and only from the terminal's own origin.
+            let bridge = DeviceKeyBridge(signer: SecureEnclaveSigner.app) { [weak app] in
+                app?.terminalURL.flatMap(TerminalAddress.webOrigin(of:))
+            }
+            configuration.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: DeviceKeyBridge.name)
+        }
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.isOpaque = false
         web.backgroundColor = .labOpsBackground
         web.underPageBackgroundColor = .labOpsBackground
         web.scrollView.backgroundColor = .labOpsBackground
-        web.scrollView.alwaysBounceVertical = true
+        // The terminal scrolls itself; a bounce or pull-to-refresh would fight it.
+        web.scrollView.alwaysBounceVertical = route != .terminal
         web.allowsBackForwardNavigationGestures = false
         #if DEBUG
         web.isInspectable = true
@@ -45,10 +54,12 @@ final class WebPane {
         web.navigationDelegate = delegate
         web.uiDelegate = delegate
         // A refresh control reports a pull as .valueChanged, not .primaryActionTriggered.
-        let refresh = UIRefreshControl()
-        refresh.tintColor = .lightGray
-        refresh.addAction(UIAction { [weak self] _ in self?.reload() }, for: .valueChanged)
-        web.scrollView.refreshControl = refresh
+        if route != .terminal {
+            let refresh = UIRefreshControl()
+            refresh.tintColor = .lightGray
+            refresh.addAction(UIAction { [weak self] _ in self?.reload() }, for: .valueChanged)
+            web.scrollView.refreshControl = refresh
+        }
         let settingsGesture = UILongPressGestureRecognizer(target: delegate, action: #selector(WebViewDelegate.openSettingsGesture(_:)))
         settingsGesture.numberOfTouchesRequired = 2
         settingsGesture.minimumPressDuration = 0.8
@@ -72,16 +83,28 @@ final class WebPane {
     }
 
     func load() {
-        guard let config = app?.config else { return }
+        guard let app, let config = app.config else { return }
         hasStarted = true
         needsReload = false
         showingProbe = false
+        // The Terminal tab shows the terminal itself, on its own origin (D10).
+        let url = route == .terminal ? app.terminalURL : config.requestURL(for: route)
+        guard let url else {
+            lastLoadFailed = true
+            phase = .failed
+            return
+        }
         phase = .loading
-        webView.load(URLRequest(url: config.requestURL(for: route)))
+        webView.load(URLRequest(url: url))
     }
 
     /// Loads a same-origin URL for this route (a link from another tab), adding the key if it is missing.
     func navigate(to url: URL) {
+        // A dashboard link to its terminal view opens the terminal itself.
+        if route == .terminal {
+            load()
+            return
+        }
         guard let config = app?.config else { return }
         hasStarted = true
         needsReload = false
