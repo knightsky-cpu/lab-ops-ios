@@ -91,21 +91,40 @@ protocol DeviceKeySigner: Sendable {
 
 struct DeviceKeyError: Error, Equatable, Sendable {
     let reason: String
-    static let unavailable = DeviceKeyError(reason: "This device cannot hold the terminal key.")
-    static let failed = DeviceKeyError(reason: "The terminal key could not sign.")
+    static let unavailable = DeviceKeyError(reason: "unavailable")
+    static let failed = DeviceKeyError(reason: "failed")
+    /// Touch ID was cancelled, failed, or is locked out: nothing changed.
+    static let cancelled = DeviceKeyError(reason: "cancelled")
+    /// The key stopped working (for example the enrolled fingerprints changed) and
+    /// was deleted; the next request makes a new one, so the phone must pair again.
+    static let reset = DeviceKeyError(reason: "reset")
+}
+
+/// How a failed signature is handled: Local Authentication errors (cancel, failed
+/// match, lockout) change nothing; any other failure means the key itself is unusable.
+enum SigningFailure: Equatable {
+    case authentication, unusableKey
+
+    static func classify(domain: String) -> SigningFailure {
+        domain == LAErrorDomain ? .authentication : .unusableKey
+    }
 }
 
 /// A non-exportable Secure Enclave key that needs Touch ID (or Face ID) for every
-/// signature. Changing the enrolled fingerprints invalidates it; the phone then pairs again.
+/// signature. Changing the enrolled fingerprints invalidates it: the signer then
+/// deletes it and reports `reset`, and the page asks the owner to pair again.
 struct SecureEnclaveSigner: DeviceKeySigner {
     let tag: Data
 
     static let app = SecureEnclaveSigner(tag: Data(((Bundle.main.bundleIdentifier ?? "labops") + ".terminal.devicekey").utf8))
 
+    /// Lookup and creation run one at a time, so two first requests cannot make two keys.
+    private static let lock = NSLock()
+
     func publicKey() async throws -> Data {
         let tag = tag
         return try await Task.detached {
-            let key = try Self.loadOrCreate(tag: tag)
+            let key = try Self.lock.withLock { try Self.loadOrCreate(tag: tag) }
             guard let pub = SecKeyCopyPublicKey(key),
                   let data = SecKeyCopyExternalRepresentation(pub, nil) as Data?, data.count == 65 else {
                 throw DeviceKeyError.failed
@@ -119,26 +138,40 @@ struct SecureEnclaveSigner: DeviceKeySigner {
         return try await Task.detached {
             let context = LAContext()
             context.localizedReason = "Unlock the lab terminal"
-            let key = try Self.loadOrCreate(tag: tag, context: context)
+            let key = try Self.lock.withLock { try Self.loadOrCreate(tag: tag, context: context) }
             var error: Unmanaged<CFError>?
-            guard let signature = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, message as CFData, &error) as Data? else {
-                throw DeviceKeyError.failed
+            if let signature = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, message as CFData, &error) as Data? {
+                return signature
             }
-            return signature
+            let domain = error.map { CFErrorGetDomain($0.takeRetainedValue()) as String } ?? ""
+            if SigningFailure.classify(domain: domain) == .authentication { throw DeviceKeyError.cancelled }
+            Self.lock.withLock { Self.delete(tag: tag) }
+            throw DeviceKeyError.reset
         }.value
     }
 
+    private static func baseQuery(tag: Data) -> [String: Any] {
+        [kSecClass as String: kSecClassKey,
+         kSecAttrApplicationTag as String: tag,
+         kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+         kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave]
+    }
+
+    private static func delete(tag: Data) {
+        SecItemDelete(baseQuery(tag: tag) as CFDictionary)
+    }
+
     private static func loadOrCreate(tag: Data, context: LAContext? = nil) throws -> SecKey {
-        var query: [String: Any] = [kSecClass as String: kSecClassKey,
-                                    kSecAttrApplicationTag as String: tag,
-                                    kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-                                    kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
-                                    kSecReturnRef as String: true]
+        var query = baseQuery(tag: tag)
+        query[kSecReturnRef as String] = true
         if let context { query[kSecUseAuthenticationContext as String] = context }
         var item: CFTypeRef?
-        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let item {
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecSuccess, let item {
             return item as! SecKey // the query asks for a key reference
         }
+        // Create only when there is no key; any other lookup error must not add a second one.
+        guard status == errSecItemNotFound else { throw DeviceKeyError.unavailable }
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
                                                            [.privateKeyUsage, .biometryCurrentSet], nil) else {
             throw DeviceKeyError.unavailable
@@ -150,7 +183,10 @@ struct SecureEnclaveSigner: DeviceKeySigner {
                                                                          kSecAttrApplicationTag as String: tag,
                                                                          kSecAttrAccessControl as String: access]]
         var error: Unmanaged<CFError>?
-        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, &error) else { throw DeviceKeyError.unavailable }
+        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, &error) else {
+            error?.release()
+            throw DeviceKeyError.unavailable
+        }
         return key
     }
 }

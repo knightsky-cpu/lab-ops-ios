@@ -20,9 +20,8 @@ final class WebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, UIGes
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
         if pane.route == .terminal {
             // The terminal tab stays on the terminal's origin; anything else opens outside.
-            if !isMainFrame || TerminalAddress.webOrigin(of: url) == app.terminalURL.flatMap(TerminalAddress.webOrigin(of:)) {
-                return .allow
-            }
+            guard let terminal = app.terminalURL.flatMap(TerminalAddress.webOrigin(of:)) else { return .cancel }
+            if !isMainFrame || TerminalAddress.webOrigin(of: url) == terminal { return .allow }
             app.openExternally(url, from: webView)
             return .cancel
         }
@@ -79,6 +78,15 @@ final class WebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, UIGes
         guard let app, let url = navigationAction.request.url else { return nil }
         guard let server = app.config, url.scheme == "http" || url.scheme == "https" else {
             app.openExternally(url, from: webView)
+            return nil
+        }
+        if pane?.route == .terminal {
+            // A new window to the terminal itself loads in the terminal tab.
+            if let terminal = app.terminalURL.flatMap(TerminalAddress.webOrigin(of:)), TerminalAddress.webOrigin(of: url) == terminal {
+                webView.load(navigationAction.request)
+            } else {
+                app.openExternally(url, from: webView)
+            }
             return nil
         }
         switch NavigationPolicy.decideNewWindow(url: url, server: server) {

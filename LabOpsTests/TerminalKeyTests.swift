@@ -131,12 +131,39 @@ struct DeviceKeyBridgeTests {
         #expect(reply == nil && error == "refused" && signer.signed.isEmpty)
     }
 
+    @Test func signerOutcomesReachThePageAsOneWord() async {
+        for (failure, word) in [(DeviceKeyError.reset, "reset"), (.unavailable, "unavailable"), (.failed, "failed")] {
+            let signer = SoftwareSigner()
+            signer.failure = failure
+            let bridge = DeviceKeyBridge(signer: signer) { "https://alpha.invalid:8443" }
+            let (reply, error) = await bridge.respond(to: ["action": "sign", "ceremony": "assert", "challenge": sampleChallenge],
+                                                       from: origin, isMainFrame: true)
+            #expect(reply == nil && error == word)
+        }
+        let signer = SoftwareSigner()
+        signer.failure = URLError(.unknown)
+        let bridge = DeviceKeyBridge(signer: signer) { "https://alpha.invalid:8443" }
+        let (_, error) = await bridge.respond(to: ["action": "sign", "ceremony": "assert", "challenge": sampleChallenge],
+                                              from: origin, isMainFrame: true)
+        #expect(error == "failed")
+    }
+
     @Test func aCancelledTouchIDIsReportedAsCancelled() async {
         let signer = SoftwareSigner()
-        signer.failure = CancellationError()
+        signer.failure = DeviceKeyError.cancelled
         let bridge = DeviceKeyBridge(signer: signer) { "https://alpha.invalid:8443" }
         let (reply, error) = await bridge.respond(to: ["action": "sign", "ceremony": "assert", "challenge": sampleChallenge],
                                                    from: origin, isMainFrame: true)
         #expect(reply == nil && error == "cancelled")
+    }
+}
+
+struct SigningFailureTests {
+    // Review: a cancelled or failed Touch ID must never delete the key; any other
+    // signing failure means the key is unusable (for example fingerprints changed).
+    @Test func localAuthenticationErrorsKeepTheKey() {
+        #expect(SigningFailure.classify(domain: "com.apple.LocalAuthentication") == .authentication)
+        #expect(SigningFailure.classify(domain: NSOSStatusErrorDomain) == .unusableKey)
+        #expect(SigningFailure.classify(domain: "") == .unusableKey)
     }
 }
