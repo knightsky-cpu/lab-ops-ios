@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var removeKey = false
     @State private var error: String?
     @State private var confirmingClear = false
+    @State private var confirmingKeyReset = false
+    @State private var keyResetDone = false
 
     init(app: AppModel) {
         self.app = app
@@ -53,6 +55,16 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Button("Reset terminal key", role: .destructive) { confirmingKeyReset = true }
+                } header: {
+                    Text("Terminal")
+                } footer: {
+                    Text(keyResetDone
+                         ? "Done. Open the Terminal tab and pair this iPhone again with a code from another device."
+                         : "Forgets this iPhone's Touch ID key for the lab terminal. Use it if Touch ID stops unlocking the terminal; then pair again.")
+                }
+
+                Section {
                     Button("Clear website data", role: .destructive) { confirmingClear = true }
                 } footer: {
                     Text("Removes cookies and storage for the dashboard in this app. Safari is not affected.")
@@ -88,6 +100,13 @@ struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
                 }
+            }
+            .confirmationDialog("Reset the terminal key?", isPresented: $confirmingKeyReset, titleVisibility: .visible) {
+                Button("Reset", role: .destructive) {
+                    Task { keyResetDone = await SecureEnclaveSigner.app.reset() }
+                }
+            } message: {
+                Text("This iPhone will need to pair with the terminal again.")
             }
             .confirmationDialog("Clear website data?", isPresented: $confirmingClear, titleVisibility: .visible) {
                 Button("Clear", role: .destructive) {

@@ -140,6 +140,11 @@ struct SecureEnclaveSigner: DeviceKeySigner {
             }
             var error: Unmanaged<CFError>?
             if let signature = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, message as CFData, &error) as Data? {
+                // A success proves the current fingerprints match the key: record them if
+                // nothing is recorded (a reinstall keeps the key but drops the record).
+                if UserDefaults.standard.data(forKey: stateKey) == nil, let state = Self.biometryState() {
+                    UserDefaults.standard.set(state, forKey: stateKey)
+                }
                 return (publicKey, signature)
             }
             error?.release()
@@ -167,9 +172,19 @@ struct SecureEnclaveSigner: DeviceKeySigner {
          kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave]
     }
 
-    private static func delete(tag: Data, stateKey: String) {
-        SecItemDelete(baseQuery(tag: tag) as CFDictionary)
+    /// Deletes the key and its record. The record is cleared only once the key is gone.
+    @discardableResult
+    private static func delete(tag: Data, stateKey: String) -> Bool {
+        let status = SecItemDelete(baseQuery(tag: tag) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { return false }
         UserDefaults.standard.removeObject(forKey: stateKey)
+        return true
+    }
+
+    /// Settings' escape hatch: forget the terminal key, so the phone pairs again with a new one.
+    func reset() async -> Bool {
+        let tag = tag, stateKey = stateKey
+        return await Task.detached { Self.lock.withLock { Self.delete(tag: tag, stateKey: stateKey) } }.value
     }
 
     private static func loadOrCreate(tag: Data, stateKey: String, context: LAContext) throws -> SecKey {
@@ -199,7 +214,12 @@ struct SecureEnclaveSigner: DeviceKeySigner {
             throw DeviceKeyError.unavailable
         }
         // Remember which fingerprints the key was made for, to recognise a real invalidation.
-        UserDefaults.standard.set(biometryState(), forKey: stateKey)
+        if let state = biometryState() { UserDefaults.standard.set(state, forKey: stateKey) }
+        // Look the new key up again through the context, so its Touch ID prompt shows our reason.
+        var fresh: CFTypeRef?
+        if SecItemCopyMatching(query as CFDictionary, &fresh) == errSecSuccess, let fresh {
+            return fresh as! SecKey // the query asks for a key reference
+        }
         return key
     }
 }
