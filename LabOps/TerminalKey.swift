@@ -83,10 +83,10 @@ enum Base64URL {
 
 /// Holds the terminal key and signs with it.
 protocol DeviceKeySigner: Sendable {
-    /// The public key as 65 uncompressed P-256 bytes, creating the key on first use.
-    func publicKey() async throws -> Data
-    /// An ECDSA P-256 SHA-256 signature (ASN.1 DER) over the message, after Touch ID.
-    func sign(_ message: Data) async throws -> Data
+    /// After Touch ID: the key's public half as 65 uncompressed P-256 bytes and an
+    /// ECDSA P-256 SHA-256 signature (ASN.1 DER) over the message, both from the
+    /// same key, which is created on first use.
+    func sign(_ message: Data) async throws -> (publicKey: Data, signature: Data)
 }
 
 struct DeviceKeyError: Error, Equatable, Sendable {
@@ -100,13 +100,15 @@ struct DeviceKeyError: Error, Equatable, Sendable {
     static let reset = DeviceKeyError(reason: "reset")
 }
 
-/// How a failed signature is handled: Local Authentication errors (cancel, failed
-/// match, lockout) change nothing; any other failure means the key itself is unusable.
-enum SigningFailure: Equatable {
-    case authentication, unusableKey
-
-    static func classify(domain: String) -> SigningFailure {
-        domain == LAErrorDomain ? .authentication : .unusableKey
+/// When a failed signature means the key itself is gone. Only a confirmed change of
+/// the enrolled fingerprints does (the key was made with `.biometryCurrentSet`);
+/// anything else (cancel, failed match, lockout, a locked phone, a passing error)
+/// keeps the key, because a needless reset forces pairing again and the gateway
+/// allows only two keys per device.
+enum KeyInvalidation {
+    static func confirmed(savedState: Data?, currentState: Data?) -> Bool {
+        guard let savedState, let currentState else { return false }
+        return savedState != currentState
     }
 }
 
@@ -115,39 +117,47 @@ enum SigningFailure: Equatable {
 /// deletes it and reports `reset`, and the page asks the owner to pair again.
 struct SecureEnclaveSigner: DeviceKeySigner {
     let tag: Data
+    /// Where the fingerprint-set state at key creation is kept (not a secret).
+    let stateKey: String
 
-    static let app = SecureEnclaveSigner(tag: Data(((Bundle.main.bundleIdentifier ?? "labops") + ".terminal.devicekey").utf8))
+    static let app: SecureEnclaveSigner = {
+        let base = (Bundle.main.bundleIdentifier ?? "labops") + ".terminal.devicekey"
+        return SecureEnclaveSigner(tag: Data(base.utf8), stateKey: base + ".biometry")
+    }()
 
-    /// Lookup and creation run one at a time, so two first requests cannot make two keys.
+    /// Lookup, creation and deletion run one at a time, so two first requests cannot make two keys.
     private static let lock = NSLock()
 
-    func publicKey() async throws -> Data {
-        let tag = tag
-        return try await Task.detached {
-            let key = try Self.lock.withLock { try Self.loadOrCreate(tag: tag) }
-            guard let pub = SecKeyCopyPublicKey(key),
-                  let data = SecKeyCopyExternalRepresentation(pub, nil) as Data?, data.count == 65 else {
-                throw DeviceKeyError.failed
-            }
-            return data
-        }.value
-    }
-
-    func sign(_ message: Data) async throws -> Data {
-        let tag = tag
+    func sign(_ message: Data) async throws -> (publicKey: Data, signature: Data) {
+        let tag = tag, stateKey = stateKey
         return try await Task.detached {
             let context = LAContext()
             context.localizedReason = "Unlock the lab terminal"
-            let key = try Self.lock.withLock { try Self.loadOrCreate(tag: tag, context: context) }
+            let key = try Self.lock.withLock { try Self.loadOrCreate(tag: tag, stateKey: stateKey, context: context) }
+            guard let pub = SecKeyCopyPublicKey(key),
+                  let publicKey = SecKeyCopyExternalRepresentation(pub, nil) as Data?, publicKey.count == 65 else {
+                throw DeviceKeyError.failed
+            }
             var error: Unmanaged<CFError>?
             if let signature = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, message as CFData, &error) as Data? {
-                return signature
+                return (publicKey, signature)
             }
-            let domain = error.map { CFErrorGetDomain($0.takeRetainedValue()) as String } ?? ""
-            if SigningFailure.classify(domain: domain) == .authentication { throw DeviceKeyError.cancelled }
-            Self.lock.withLock { Self.delete(tag: tag) }
-            throw DeviceKeyError.reset
+            error?.release()
+            let saved = UserDefaults.standard.data(forKey: stateKey)
+            if KeyInvalidation.confirmed(savedState: saved, currentState: Self.biometryState()) {
+                Self.lock.withLock { Self.delete(tag: tag, stateKey: stateKey) }
+                throw DeviceKeyError.reset
+            }
+            throw DeviceKeyError.cancelled
         }.value
+    }
+
+    /// The current enrolled-fingerprints state, or nil if biometrics are unavailable.
+    private static func biometryState() -> Data? {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else { return nil }
+        return context.domainState.biometry.stateHash
     }
 
     private static func baseQuery(tag: Data) -> [String: Any] {
@@ -157,14 +167,15 @@ struct SecureEnclaveSigner: DeviceKeySigner {
          kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave]
     }
 
-    private static func delete(tag: Data) {
+    private static func delete(tag: Data, stateKey: String) {
         SecItemDelete(baseQuery(tag: tag) as CFDictionary)
+        UserDefaults.standard.removeObject(forKey: stateKey)
     }
 
-    private static func loadOrCreate(tag: Data, context: LAContext? = nil) throws -> SecKey {
+    private static func loadOrCreate(tag: Data, stateKey: String, context: LAContext) throws -> SecKey {
         var query = baseQuery(tag: tag)
         query[kSecReturnRef as String] = true
-        if let context { query[kSecUseAuthenticationContext as String] = context }
+        query[kSecUseAuthenticationContext as String] = context
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         if status == errSecSuccess, let item {
@@ -187,6 +198,8 @@ struct SecureEnclaveSigner: DeviceKeySigner {
             error?.release()
             throw DeviceKeyError.unavailable
         }
+        // Remember which fingerprints the key was made for, to recognise a real invalidation.
+        UserDefaults.standard.set(biometryState(), forKey: stateKey)
         return key
     }
 }

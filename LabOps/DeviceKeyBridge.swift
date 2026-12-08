@@ -36,8 +36,7 @@ final class DeviceKeyBridge: NSObject, WKScriptMessageHandlerWithReply {
             return (nil, "refused")
         }
         do {
-            let publicKey = try await signer.publicKey()
-            let signature = try await signer.sign(request.message(origin: expected))
+            let (publicKey, signature) = try await signer.sign(request.message(origin: expected))
             return (["publicKey": Base64URL.encode(publicKey), "signature": Base64URL.encode(signature)], nil)
         } catch let error as DeviceKeyError {
             // The page sees only one word: cancelled, reset, unavailable or failed.

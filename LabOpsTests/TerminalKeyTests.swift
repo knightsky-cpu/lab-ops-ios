@@ -15,14 +15,11 @@ final class SoftwareSigner: DeviceKeySigner, @unchecked Sendable {
         key = SecKeyCreateRandomKey(attributes as CFDictionary, nil)!
     }
 
-    func publicKey() async throws -> Data {
-        SecKeyCopyExternalRepresentation(SecKeyCopyPublicKey(key)!, nil)! as Data
-    }
-
-    func sign(_ message: Data) async throws -> Data {
+    func sign(_ message: Data) async throws -> (publicKey: Data, signature: Data) {
         if let failure { throw failure }
         signed.append(message)
-        return SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, message as CFData, nil)! as Data
+        let publicKey = SecKeyCopyExternalRepresentation(SecKeyCopyPublicKey(key)!, nil)! as Data
+        return (publicKey, SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, message as CFData, nil)! as Data)
     }
 
     func verifies(_ signature: Data, _ message: Data) -> Bool {
@@ -158,12 +155,15 @@ struct DeviceKeyBridgeTests {
     }
 }
 
-struct SigningFailureTests {
-    // Review: a cancelled or failed Touch ID must never delete the key; any other
-    // signing failure means the key is unusable (for example fingerprints changed).
-    @Test func localAuthenticationErrorsKeepTheKey() {
-        #expect(SigningFailure.classify(domain: "com.apple.LocalAuthentication") == .authentication)
-        #expect(SigningFailure.classify(domain: NSOSStatusErrorDomain) == .unusableKey)
-        #expect(SigningFailure.classify(domain: "") == .unusableKey)
+struct KeyInvalidationTests {
+    // Review R1: only a confirmed change of the enrolled fingerprints resets the key;
+    // a cancel, a lockout, a locked phone or an unknown state never does.
+    @Test func onlyAConfirmedFingerprintChangeResetsTheKey() {
+        let a = Data([1, 2, 3]), b = Data([4, 5, 6])
+        #expect(KeyInvalidation.confirmed(savedState: a, currentState: b))
+        #expect(!KeyInvalidation.confirmed(savedState: a, currentState: a))
+        #expect(!KeyInvalidation.confirmed(savedState: nil, currentState: b))
+        #expect(!KeyInvalidation.confirmed(savedState: a, currentState: nil))
+        #expect(!KeyInvalidation.confirmed(savedState: nil, currentState: nil))
     }
 }
