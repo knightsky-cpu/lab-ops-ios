@@ -136,6 +136,16 @@ final class AppModel {
         pane(route).navigate(to: url)
     }
 
+    /// The Machines page's btop link (`<terminal>/#open=<machine>&run=btop`): shows the
+    /// Terminal tab and loads the terminal there with that fragment. Returns false, and
+    /// changes nothing, for any other URL.
+    func openTerminalLink(_ url: URL) -> Bool {
+        guard let launch = NavigationPolicy.terminalLaunchURL(for: url, terminal: terminalURL) else { return false }
+        selectedTab = .terminal
+        pane(.terminal).launch(launch)
+        return true
+    }
+
     func openExternally(_ url: URL, from view: UIView) {
         view.window?.windowScene?.open(url, options: nil, completionHandler: nil)
     }

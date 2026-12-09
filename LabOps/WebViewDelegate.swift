@@ -25,6 +25,9 @@ final class WebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, UIGes
             app.openExternally(url, from: webView)
             return .cancel
         }
+        // The Machines page's btop link opens in the Terminal tab. (Not checked in the
+        // terminal pane itself: its own load of that link must go ahead.)
+        if isMainFrame, app.openTerminalLink(url) { return .cancel }
         switch NavigationPolicy.decide(url: url, isMainFrame: isMainFrame, server: server) {
         case .allow:
             // A link to another tab's view switches to that tab instead of loading here.
@@ -80,6 +83,8 @@ final class WebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, UIGes
             app.openExternally(url, from: webView)
             return nil
         }
+        // The Machines page's btop link (target=_blank) opens in the Terminal tab.
+        if app.openTerminalLink(url) { return nil }
         if pane?.route == .terminal {
             // A new window to the terminal itself loads in the terminal tab.
             if let terminal = app.terminalURL.flatMap(TerminalAddress.webOrigin(of:)), TerminalAddress.webOrigin(of: url) == terminal {

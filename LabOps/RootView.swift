@@ -95,7 +95,7 @@ struct DashboardWebView: UIViewRepresentable {
     func updateUIView(_ webView: WKWebView, context: Context) {}
 }
 
-/// More: Accounts & usage (web) and Settings (native).
+/// More: Accounts & usage and Network (web), and Settings (native).
 struct MoreView: View {
     @Bindable var app: AppModel
 
@@ -105,6 +105,9 @@ struct MoreView: View {
                 Section {
                     NavigationLink(value: DashboardRoute.accounts) {
                         Label(DashboardRoute.accounts.title, systemImage: "person.2")
+                    }
+                    NavigationLink(value: DashboardRoute.network) {
+                        Label(DashboardRoute.network.title, systemImage: "network")
                     }
                 }
                 Section {

@@ -115,12 +115,12 @@ enum ReturnPolicy {
 
 // MARK: Tabs and per-view routes (PLAN.md section 11, D11–D13)
 
-/// The five tabs. Accounts lives under More, next to native Settings.
+/// The five tabs. Accounts and Network live under More, next to native Settings.
 enum AppTab: Hashable, Sendable { case machines, pipeline, graph, terminal, more }
 
 /// One focused dashboard page per screen, served by the dashboard under `view/<name>`.
 enum DashboardRoute: String, CaseIterable, Hashable, Sendable {
-    case machines, pipeline, graph, terminal, accounts
+    case machines, pipeline, graph, terminal, accounts, network
 
     var path: String { "view/" + rawValue }
 
@@ -130,7 +130,7 @@ enum DashboardRoute: String, CaseIterable, Hashable, Sendable {
         case .pipeline: .pipeline
         case .graph: .graph
         case .terminal: .terminal
-        case .accounts: .more
+        case .accounts, .network: .more
         }
     }
 
@@ -141,6 +141,7 @@ enum DashboardRoute: String, CaseIterable, Hashable, Sendable {
         case .graph: "Mission Graph"
         case .terminal: "Terminal"
         case .accounts: "Accounts & Usage"
+        case .network: "Network"
         }
     }
 }
@@ -180,5 +181,43 @@ extension NavigationPolicy {
     static func route(for url: URL, server: ServerConfig) -> DashboardRoute? {
         guard server.isSameOrigin(url) else { return nil }
         return server.route(forPath: url.path())
+    }
+}
+
+// MARK: The Machines page's btop link (owner decision, 2026-12-08)
+
+extension NavigationPolicy {
+    /// The only fragment the app passes to the terminal: `open=<machine>&run=btop`,
+    /// those two keys in that order, nothing else, and nothing percent-encoded.
+    private static var btopFragment: Regex<Substring> { #/open=[A-Za-z0-9-]{1,24}&run=btop/# }
+
+    /// A link to the terminal's own page with exactly the btop fragment, such as
+    /// `<terminal>/#open=bravo&run=btop`, returns the terminal's address with that same
+    /// fragment, for the Terminal tab to load. The terminal page checks sign-in, matches
+    /// the machine and types btop itself; the app never builds keystrokes. Any other URL,
+    /// fragment or shape (a query, another path, another origin) returns nil.
+    static func terminalLaunchURL(for url: URL, terminal: URL?) -> URL? {
+        guard let terminal, let origin = TerminalAddress.webOrigin(of: terminal),
+              TerminalAddress.webOrigin(of: url) == origin,
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.user == nil, parts.password == nil, parts.percentEncodedQuery == nil,
+              parts.percentEncodedPath == "" || parts.percentEncodedPath == "/",
+              let fragment = parts.percentEncodedFragment,
+              (try? btopFragment.wholeMatch(in: fragment)) != nil,
+              var launch = URLComponents(url: terminal, resolvingAgainstBaseURL: false) else { return nil }
+        launch.percentEncodedFragment = fragment
+        return launch.url
+    }
+
+    /// Whether loading `target` would only change the fragment of the page on screen.
+    /// WebKit treats that as a same-document navigation: no new page load, so a page that
+    /// reads its fragment when it loads (the terminal does) would never see it.
+    static func isFragmentOnlyChange(from current: URL?, to target: URL) -> Bool {
+        guard let current, target.fragment(percentEncoded: true) != nil,
+              var here = URLComponents(url: current, resolvingAgainstBaseURL: false),
+              var there = URLComponents(url: target, resolvingAgainstBaseURL: false) else { return false }
+        here.fragment = nil
+        there.fragment = nil
+        return here.url != nil && here.url == there.url
     }
 }

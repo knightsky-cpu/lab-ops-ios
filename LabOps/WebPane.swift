@@ -19,6 +19,8 @@ final class WebPane {
     @ObservationIgnored var needsReload = false
     @ObservationIgnored private(set) var lastLoadFailed = false
     @ObservationIgnored private(set) var hasStarted = false
+    /// The last address this pane asked its web view to load.
+    @ObservationIgnored private(set) var requestedURL: URL?
     @ObservationIgnored weak var app: AppModel?
     @ObservationIgnored private let delegate = WebViewDelegate()
     @ObservationIgnored let webView: WKWebView
@@ -95,7 +97,7 @@ final class WebPane {
             return
         }
         phase = .loading
-        webView.load(URLRequest(url: url))
+        request(url)
     }
 
     /// Loads a same-origin URL for this route (a link from another tab), adding the key if it is missing.
@@ -112,7 +114,27 @@ final class WebPane {
         phase = .loading
         let hasKey = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "k" } == true
         let target = hasKey ? url : ServerConfig(baseURL: url, accessKey: config.accessKey).requestURL
-        webView.load(URLRequest(url: target))
+        request(target)
+    }
+
+    /// The Terminal tab: loads the terminal's page with a link's fragment (the Machines
+    /// page's btop link), as a new page load so the terminal page reads the fragment itself.
+    func launch(_ url: URL) {
+        hasStarted = true
+        needsReload = false
+        lastLoadFailed = false // so appearing does not replace this load with a plain one
+        showingProbe = false
+        phase = .loading
+        let sameDocument = NavigationPolicy.isFragmentOnlyChange(from: webView.url, to: url)
+        request(url)
+        // Only the fragment differs from the page on screen: WebKit would just change the
+        // fragment, so reload to give the terminal page a fresh load with it.
+        if sameDocument { webView.reload() }
+    }
+
+    private func request(_ url: URL) {
+        requestedURL = url
+        webView.load(URLRequest(url: url))
     }
 
     func reload() {
