@@ -101,17 +101,6 @@ struct TerminalLinkAppModelTests {
         #expect(app.selectedTab == .machines)
         #expect(app.pane(.terminal).requestedURL == nil)
     }
-
-    @Test func networkLinkOpensUnderMore() throws {
-        let app = try model()
-        defer { try? cleanUp() }
-        let url = URL(string: "https://alpha.example.ts.net/view/network")!
-        app.open(.network, url: url)
-        #expect(app.selectedTab == .more)
-        #expect(app.morePath == [.network])
-        #expect(app.visibleRoute == .network)
-        #expect(app.pane(.network).requestedURL?.absoluteString == "https://alpha.example.ts.net/view/network")
-    }
 }
 
 /// The terminal page reads its fragment once, when it loads. A load that differs from the

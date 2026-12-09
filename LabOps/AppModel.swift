@@ -146,6 +146,15 @@ final class AppModel {
         return true
     }
 
+    /// A link to the dashboard's Network page (`view/network`): shows the Machines tab and
+    /// loads the Machines page there with `#network` (owner decision, 2026-12-08). Returns
+    /// false, and changes nothing, for any other URL.
+    func openNetworkLink(_ url: URL) -> Bool {
+        guard let config, let target = NavigationPolicy.machinesURL(forNetworkLink: url, server: config) else { return false }
+        open(.machines, url: target)
+        return true
+    }
+
     func openExternally(_ url: URL, from view: UIView) {
         view.window?.windowScene?.open(url, options: nil, completionHandler: nil)
     }

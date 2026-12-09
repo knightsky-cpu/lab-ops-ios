@@ -115,12 +115,12 @@ enum ReturnPolicy {
 
 // MARK: Tabs and per-view routes (PLAN.md section 11, D11–D13)
 
-/// The five tabs. Accounts and Network live under More, next to native Settings.
+/// The five tabs. Accounts lives under More, next to native Settings.
 enum AppTab: Hashable, Sendable { case machines, pipeline, graph, terminal, more }
 
 /// One focused dashboard page per screen, served by the dashboard under `view/<name>`.
 enum DashboardRoute: String, CaseIterable, Hashable, Sendable {
-    case machines, pipeline, graph, terminal, accounts, network
+    case machines, pipeline, graph, terminal, accounts
 
     var path: String { "view/" + rawValue }
 
@@ -130,7 +130,7 @@ enum DashboardRoute: String, CaseIterable, Hashable, Sendable {
         case .pipeline: .pipeline
         case .graph: .graph
         case .terminal: .terminal
-        case .accounts, .network: .more
+        case .accounts: .more
         }
     }
 
@@ -141,9 +141,11 @@ enum DashboardRoute: String, CaseIterable, Hashable, Sendable {
         case .graph: "Mission Graph"
         case .terminal: "Terminal"
         case .accounts: "Accounts & Usage"
-        case .network: "Network"
         }
     }
+
+    /// The web screens listed under More, in order.
+    static var moreRoutes: [DashboardRoute] { allCases.filter { $0.tab == .more } }
 }
 
 extension ServerConfig {
@@ -168,12 +170,19 @@ extension ServerConfig {
 
     /// The route a same-origin URL points at, if any.
     func route(forPath path: String) -> DashboardRoute? {
+        viewName(forPath: path).flatMap(DashboardRoute.init(rawValue:))
+    }
+
+    /// The `<name>` of a `view/<name>` path under the base path, if any.
+    fileprivate func viewName(forPath path: String) -> String? {
         guard !isSinglePage else { return nil }
         let prefix = routeBasePath + "view/"
         guard path.hasPrefix(prefix) else { return nil }
-        let name = path.dropFirst(prefix.count).split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
-        return DashboardRoute(rawValue: name)
+        return path.dropFirst(prefix.count).split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
     }
+
+    /// The Machines page's path, built as `requestURL(for: .machines)` builds it.
+    fileprivate var machinesPath: String { routeBasePath + DashboardRoute.machines.path }
 }
 
 extension NavigationPolicy {
@@ -219,5 +228,28 @@ extension NavigationPolicy {
         here.fragment = nil
         there.fragment = nil
         return here.url != nil && here.url == there.url
+    }
+}
+
+// MARK: Network in the Machines tab (owner decision, 2026-12-08)
+
+extension NavigationPolicy {
+    /// The Machines page's fragment that opens its Network view.
+    static let networkFragment = "network"
+
+    /// A same-origin link to the dashboard's standalone Network page (`view/network`)
+    /// returns the Machines page with `#network`, which opens the page on its Network view.
+    /// The address is built from the base address as `requestURL(for: .machines)` builds
+    /// it, with the link's own query (such as `k=`) kept and its fragment replaced; the
+    /// pane adds the key if the link has none. Any other URL, and single-page mode, returns nil.
+    static func machinesURL(forNetworkLink url: URL, server: ServerConfig) -> URL? {
+        guard server.isSameOrigin(url),
+              server.viewName(forPath: url.path()) == networkFragment,
+              let link = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              var parts = URLComponents(url: server.baseURL, resolvingAgainstBaseURL: false) else { return nil }
+        parts.path = server.machinesPath
+        parts.percentEncodedQuery = link.percentEncodedQuery
+        parts.fragment = networkFragment
+        return parts.url
     }
 }

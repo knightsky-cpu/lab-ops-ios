@@ -11,7 +11,6 @@ struct RouteTests {
         #expect(DashboardRoute.graph.path == "view/graph")
         #expect(DashboardRoute.terminal.path == "view/terminal")
         #expect(DashboardRoute.accounts.path == "view/accounts")
-        #expect(DashboardRoute.network.path == "view/network")
     }
 
     @Test func routesBelongToTabs() {
@@ -20,24 +19,20 @@ struct RouteTests {
         #expect(DashboardRoute.graph.tab == .graph)
         #expect(DashboardRoute.terminal.tab == .terminal)
         #expect(DashboardRoute.accounts.tab == .more)
-        #expect(DashboardRoute.network.tab == .more)
     }
 
-    // Owner decision 2026-12-08: Network sits under More, next to Accounts & Usage.
-    @Test func moreHoldsAccountsAndNetwork() {
-        #expect(DashboardRoute.allCases == [.machines, .pipeline, .graph, .terminal, .accounts, .network])
-        #expect(DashboardRoute.allCases.filter { $0.tab == .more } == [.accounts, .network])
-        #expect(DashboardRoute.network.title == "Network")
-        #expect(DashboardRoute(rawValue: "network") == .network)
+    // Owner decision 2026-12-08: Network moved from More into the Machines tab, beside
+    // Telemetry. More lists Accounts & Usage only (Settings is its native row).
+    @Test func moreHoldsAccountsOnly() {
+        #expect(DashboardRoute.allCases == [.machines, .pipeline, .graph, .terminal, .accounts])
+        #expect(DashboardRoute.moreRoutes == [.accounts])
+        #expect(DashboardRoute(rawValue: "network") == nil)
     }
 
-    @Test func networkLinkIsTheAppsOwnPage() {
-        #expect(server.route(forPath: "/view/network") == .network)
+    @Test func networkIsNoLongerARouteOfItsOwn() {
+        #expect(server.route(forPath: "/view/network") == nil)
         let url = URL(string: "https://delta.example.ts.net/view/network?k=abc")!
-        #expect(NavigationPolicy.decide(url: url, isMainFrame: true, server: server) == .allow)
-        #expect(NavigationPolicy.decideNewWindow(url: url, server: server) == .loadInPlace)
-        #expect(NavigationPolicy.route(for: url, server: server) == .network)
-        #expect(server.requestURL(for: .network).absoluteString == "https://delta.example.ts.net/view/network?k=abc")
+        #expect(NavigationPolicy.route(for: url, server: server) == nil)
     }
 
     @Test func conversationsIsNoLongerARoute() {

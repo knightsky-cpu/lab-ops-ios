@@ -108,12 +108,22 @@ final class WebPane {
             return
         }
         guard let config = app?.config else { return }
+        let hasKey = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "k" } == true
+        let target = hasKey ? url : ServerConfig(baseURL: url, accessKey: config.accessKey).requestURL
+        // The page on screen differs only by its fragment (the Machines page's
+        // #overview, #telemetry, #network): WebKit only changes the fragment, the page
+        // follows it on hashchange, and no page load starts or finishes, so the pane
+        // keeps its state. Never a reload.
+        if hasContent, !lastLoadFailed, !showingProbe,
+           NavigationPolicy.isFragmentOnlyChange(from: webView.url, to: target) {
+            needsReload = false
+            request(target)
+            return
+        }
         hasStarted = true
         needsReload = false
         showingProbe = false
         phase = .loading
-        let hasKey = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "k" } == true
-        let target = hasKey ? url : ServerConfig(baseURL: url, accessKey: config.accessKey).requestURL
         request(target)
     }
 
