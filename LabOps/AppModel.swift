@@ -13,7 +13,6 @@ final class AppModel {
 
     private(set) var config: ServerConfig?
     var selectedTab: AppTab = .machines
-    var morePath: [DashboardRoute] = []
     var showingSettings = false
     var pageHandlesSafeAreas: Bool {
         didSet {
@@ -34,7 +33,7 @@ final class AppModel {
         case .pipeline: .pipeline
         case .graph: .graph
         case .terminal: .terminal
-        case .more: morePath.last
+        case .more: nil
         }
     }
 
@@ -127,12 +126,7 @@ final class AppModel {
 
     /// Shows another tab's screen for a same-origin link, keeping any extra path or query.
     func open(_ route: DashboardRoute, url: URL) {
-        if route.tab == .more {
-            selectedTab = .more
-            morePath = [route]
-        } else {
-            selectedTab = route.tab
-        }
+        selectedTab = route.tab
         pane(route).navigate(to: url)
     }
 
@@ -146,11 +140,12 @@ final class AppModel {
         return true
     }
 
-    /// A link to the dashboard's Network page (`view/network`): shows the Machines tab and
-    /// loads the Machines page there with `#network` (owner decision, 2026-12-08). Returns
-    /// false, and changes nothing, for any other URL.
-    func openNetworkLink(_ url: URL) -> Bool {
-        guard let config, let target = NavigationPolicy.machinesURL(forNetworkLink: url, server: config) else { return false }
+    /// A link to the dashboard's Network or Accounts page (`view/network`, `view/accounts`):
+    /// shows the Machines tab and loads the Machines page there with `#network` or
+    /// `#accounts` (owner decisions, 2026-12-08 and 2026-12-09). Returns false, and changes
+    /// nothing, for any other URL.
+    func openMachinesViewLink(_ url: URL) -> Bool {
+        guard let config, let target = NavigationPolicy.machinesURL(forViewLink: url, server: config) else { return false }
         open(.machines, url: target)
         return true
     }

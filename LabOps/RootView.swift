@@ -95,20 +95,13 @@ struct DashboardWebView: UIViewRepresentable {
     func updateUIView(_ webView: WKWebView, context: Context) {}
 }
 
-/// More: Accounts & usage (web), and Settings (native). Network is in the Machines tab.
+/// More: Settings (native). Network and Accounts & Usage are views of the Machines tab.
 struct MoreView: View {
     @Bindable var app: AppModel
 
     var body: some View {
-        NavigationStack(path: $app.morePath) {
+        NavigationStack {
             List {
-                Section {
-                    ForEach(DashboardRoute.moreRoutes, id: \.self) { route in
-                        NavigationLink(value: route) {
-                            Label(route.title, systemImage: Self.symbol(for: route))
-                        }
-                    }
-                }
                 Section {
                     Button {
                         app.showingSettings = true
@@ -118,15 +111,6 @@ struct MoreView: View {
                 }
             }
             .navigationTitle("More")
-            .navigationDestination(for: DashboardRoute.self) { route in
-                WebPaneView(pane: app.pane(route), app: app)
-                    .navigationTitle(route.title)
-                    .navigationBarTitleDisplayMode(.inline)
-            }
         }
-    }
-
-    private static func symbol(for route: DashboardRoute) -> String {
-        route == .accounts ? "person.2" : "globe"
     }
 }

@@ -182,11 +182,11 @@ The owner wants no single crowded surface and no long scrolling. Each area gets 
 
 | Tab | Content | Route |
 |---|---|---|
-| **Machines** | Machine resources and processes | `/view/machines` |
+| **Machines** | Machine resources and processes, with Overview, Network and Accounts & usage views chosen by the fragment (`#network`, `#accounts`); links to `/view/network` and `/view/accounts` open this tab on that view (owner decisions, 2026-12-08 and 2026-12-09) | `/view/machines` |
 | **Pipeline** | Event bus and the Plan, Build, Review, Merge and Approval columns | `/view/pipeline` |
 | **Mission Graph** | One screen with the Tree / Ring switch (Command Tree / Signal Matrix); each graph uses the full screen | `/view/graph` |
 | **Terminal** | Terminal access (terminal phase; D10 step-up) | `/view/terminal` |
-| **More** | Accounts & usage (`/view/accounts`) and Settings (native). Conversations was dropped on 2026-12-06 (owner decision) | — |
+| **More** | Settings (native) only; Accounts & usage moved into the Machines tab on 2026-12-09 (owner decision). Conversations was dropped on 2026-12-06 (owner decision) | — |
 
 **How the shell changes (after approval, and after D12):**
 - **Tabs.** A native SwiftUI `TabView` built with the `Tab` API. Each web tab hosts its own `WKWebView`, created the first time the tab opens and then kept, so switching tabs keeps scroll position and terminal state.

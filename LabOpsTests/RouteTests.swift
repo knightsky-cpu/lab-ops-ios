@@ -10,7 +10,6 @@ struct RouteTests {
         #expect(DashboardRoute.pipeline.path == "view/pipeline")
         #expect(DashboardRoute.graph.path == "view/graph")
         #expect(DashboardRoute.terminal.path == "view/terminal")
-        #expect(DashboardRoute.accounts.path == "view/accounts")
     }
 
     @Test func routesBelongToTabs() {
@@ -18,15 +17,21 @@ struct RouteTests {
         #expect(DashboardRoute.pipeline.tab == .pipeline)
         #expect(DashboardRoute.graph.tab == .graph)
         #expect(DashboardRoute.terminal.tab == .terminal)
-        #expect(DashboardRoute.accounts.tab == .more)
     }
 
-    // Owner decision 2026-12-08: Network moved from More into the Machines tab, beside
-    // Telemetry. More lists Accounts & Usage only (Settings is its native row).
-    @Test func moreHoldsAccountsOnly() {
-        #expect(DashboardRoute.allCases == [.machines, .pipeline, .graph, .terminal, .accounts])
-        #expect(DashboardRoute.moreRoutes == [.accounts])
+    // Owner decisions 2026-12-08 and 2026-12-09: Network and then Accounts & Usage moved
+    // from More into the Machines tab. More lists no web screen; Settings is its only row.
+    @Test func moreHoldsNoWebScreen() {
+        #expect(DashboardRoute.allCases == [.machines, .pipeline, .graph, .terminal])
+        #expect(DashboardRoute.allCases.allSatisfy { $0.tab != .more })
         #expect(DashboardRoute(rawValue: "network") == nil)
+        #expect(DashboardRoute(rawValue: "accounts") == nil)
+    }
+
+    @Test func accountsIsNoLongerARouteOfItsOwn() {
+        #expect(server.route(forPath: "/view/accounts") == nil)
+        let url = URL(string: "https://delta.example.ts.net/view/accounts?k=abc")!
+        #expect(NavigationPolicy.route(for: url, server: server) == nil)
     }
 
     @Test func networkIsNoLongerARouteOfItsOwn() {

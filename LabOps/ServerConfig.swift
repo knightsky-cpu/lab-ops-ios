@@ -115,12 +115,13 @@ enum ReturnPolicy {
 
 // MARK: Tabs and per-view routes (PLAN.md section 11, D11–D13)
 
-/// The five tabs. Accounts lives under More, next to native Settings.
+/// The five tabs. More holds native Settings only; Network and Accounts & Usage are
+/// views of the Machines tab.
 enum AppTab: Hashable, Sendable { case machines, pipeline, graph, terminal, more }
 
-/// One focused dashboard page per screen, served by the dashboard under `view/<name>`.
+/// One focused dashboard page per web tab, served by the dashboard under `view/<name>`.
 enum DashboardRoute: String, CaseIterable, Hashable, Sendable {
-    case machines, pipeline, graph, terminal, accounts
+    case machines, pipeline, graph, terminal
 
     var path: String { "view/" + rawValue }
 
@@ -130,7 +131,6 @@ enum DashboardRoute: String, CaseIterable, Hashable, Sendable {
         case .pipeline: .pipeline
         case .graph: .graph
         case .terminal: .terminal
-        case .accounts: .more
         }
     }
 
@@ -140,12 +140,8 @@ enum DashboardRoute: String, CaseIterable, Hashable, Sendable {
         case .pipeline: "Pipeline"
         case .graph: "Mission Graph"
         case .terminal: "Terminal"
-        case .accounts: "Accounts & Usage"
         }
     }
-
-    /// The web screens listed under More, in order.
-    static var moreRoutes: [DashboardRoute] { allCases.filter { $0.tab == .more } }
 }
 
 extension ServerConfig {
@@ -231,25 +227,27 @@ extension NavigationPolicy {
     }
 }
 
-// MARK: Network in the Machines tab (owner decision, 2026-12-08)
+// MARK: Network and Accounts in the Machines tab (owner decisions, 2026-12-08 and 2026-12-09)
 
 extension NavigationPolicy {
-    /// The Machines page's fragment that opens its Network view.
-    static let networkFragment = "network"
+    /// The Machines page's views that once had pages of their own. Each name is both the
+    /// old `view/<name>` page and the Machines page's fragment that opens that view.
+    static let machinesViews: Set<String> = ["network", "accounts"]
 
-    /// A same-origin link to the dashboard's standalone Network page (`view/network`)
-    /// returns the Machines page with `#network`, which opens the page on its Network view.
-    /// The address is built from the base address as `requestURL(for: .machines)` builds
-    /// it, with the link's own query (such as `k=`) kept and its fragment replaced; the
-    /// pane adds the key if the link has none. Any other URL, and single-page mode, returns nil.
-    static func machinesURL(forNetworkLink url: URL, server: ServerConfig) -> URL? {
+    /// A same-origin link to one of the dashboard's former standalone pages (`view/network`,
+    /// `view/accounts`) returns the Machines page with that view's fragment (`#network`,
+    /// `#accounts`), which opens the page on that view. The address is built from the base
+    /// address as `requestURL(for: .machines)` builds it, with the link's own query (such
+    /// as `k=`) kept and its fragment replaced; the pane adds the key if the link has none.
+    /// Any other URL, and single-page mode, returns nil.
+    static func machinesURL(forViewLink url: URL, server: ServerConfig) -> URL? {
         guard server.isSameOrigin(url),
-              server.viewName(forPath: url.path()) == networkFragment,
+              let view = server.viewName(forPath: url.path()), machinesViews.contains(view),
               let link = URLComponents(url: url, resolvingAgainstBaseURL: false),
               var parts = URLComponents(url: server.baseURL, resolvingAgainstBaseURL: false) else { return nil }
         parts.path = server.machinesPath
         parts.percentEncodedQuery = link.percentEncodedQuery
-        parts.fragment = networkFragment
+        parts.fragment = view
         return parts.url
     }
 }

@@ -18,9 +18,9 @@ final class WebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, UIGes
         }
         guard let server = app.config else { return .cancel }
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
-        // A link to the dashboard's Network page, from any pane, opens the Machines tab on
-        // its Network view (owner decision, 2026-12-08).
-        if isMainFrame, app.openNetworkLink(url) { return .cancel }
+        // A link to the dashboard's Network or Accounts page, from any pane, opens the
+        // Machines tab on that view (owner decisions, 2026-12-08 and 2026-12-09).
+        if isMainFrame, app.openMachinesViewLink(url) { return .cancel }
         if pane.route == .terminal {
             // The terminal tab stays on the terminal's origin; anything else opens outside.
             guard let terminal = app.terminalURL.flatMap(TerminalAddress.webOrigin(of:)) else { return .cancel }
@@ -88,9 +88,9 @@ final class WebViewDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, UIGes
         }
         // The Machines page's btop link (target=_blank) opens in the Terminal tab.
         if app.openTerminalLink(url) { return nil }
-        // window.open to the Network page opens the Machines tab on its Network view. (A
-        // target=_blank link is already caught by the navigation policy above.)
-        if app.openNetworkLink(url) { return nil }
+        // window.open to the Network or Accounts page opens the Machines tab on that view.
+        // (A target=_blank link is already caught by the navigation policy above.)
+        if app.openMachinesViewLink(url) { return nil }
         if pane?.route == .terminal {
             // A new window to the terminal itself loads in the terminal tab.
             if let terminal = app.terminalURL.flatMap(TerminalAddress.webOrigin(of:)), TerminalAddress.webOrigin(of: url) == terminal {
