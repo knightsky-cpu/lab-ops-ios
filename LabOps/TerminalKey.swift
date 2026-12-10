@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import LocalAuthentication
 import Security
@@ -40,7 +41,7 @@ enum TerminalAddress {
 /// What the page may ask the app to sign. Anything else is refused.
 struct DeviceKeyRequest: Equatable, Sendable {
     enum Ceremony: String, Sendable { case register, assert }
-    enum Refusal: Error, Equatable { case malformed, ceremony, challenge }
+    enum Refusal: Error, Equatable { case malformed, ceremony, challenge, purpose, statement }
 
     let ceremony: Ceremony
     let challenge: String
@@ -73,6 +74,12 @@ enum Base64URL {
             .replacingOccurrences(of: "=", with: "")
     }
 
+    /// Canonical unpadded base64url only, never empty, as the gateway accepts it.
+    static func strict(_ text: String) -> Data? {
+        guard !text.isEmpty, let data = decode(text), !data.isEmpty, encode(data).utf8.elementsEqual(text.utf8) else { return nil }
+        return data
+    }
+
     static func decode(_ text: String) -> Data? {
         guard text.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return nil }
         var base64 = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
@@ -86,7 +93,159 @@ protocol DeviceKeySigner: Sendable {
     /// After Touch ID: the key's public half as 65 uncompressed P-256 bytes and an
     /// ECDSA P-256 SHA-256 signature (ASN.1 DER) over the message, both from the
     /// same key, which is created on first use.
-    func sign(_ message: Data) async throws -> (publicKey: Data, signature: Data)
+    func sign(_ message: Data, reason: String) async throws -> (publicKey: Data, signature: Data)
+}
+
+/// The Touch ID text for each kind of request (PBc), so the owner sees what a tap does.
+enum TouchIDReason {
+    /// Version 1 requests: pairing, adding a key, and the raw sign-in or step-up challenge.
+    static let v1 = "Unlock the lab terminal"
+    static let unlock = "Unlock the lab terminal for 1 hour"
+    static func approve(label: String) -> String { "Approve device \(label)" }
+}
+
+/// The matching code (PBc): the first 4 bytes of SHA-256(canonical owner key), as
+/// XXXX-XXXX in upper-case hex. The Approve sheet shows the code of the key it would
+/// endorse, and the device being approved shows its own.
+enum MatchingCode {
+    static func of(canonicalKey: String) -> String {
+        let hex = SHA256.hash(data: Data(canonicalKey.utf8)).prefix(4).map { String(format: "%02X", $0) }.joined()
+        return "\(hex.prefix(4))-\(hex.suffix(4))"
+    }
+
+    /// The hub's canonical JSON for a device key: {"kind":"devicekey","publicKey":"<b64url>"}.
+    static func canonicalDeviceKey(publicKey: Data) -> String {
+        #"{"kind":"devicekey","publicKey":"\#(Base64URL.encode(publicKey))"}"#
+    }
+
+    /// Settings' line for this iPhone's own key.
+    static func ownCode(publicKey: Data?) -> String {
+        guard let publicKey else { return "No key yet" }
+        return of(canonicalKey: canonicalDeviceKey(publicKey: publicKey))
+    }
+}
+
+/// A version 2 request (PBc): {action: "sign", purpose: "unlock" | "approve", statement}.
+/// The app reads the statement itself, checks it strictly for its purpose, and signs
+/// lab-term-devicekey-v2\n<purpose>\n<origin>\n<b64url SHA-256(statement)>. It never
+/// signs a hash the page hands it.
+struct PurposeRequest: Equatable, Sendable {
+    enum Purpose: String, Sendable { case unlock, approve }
+
+    let purpose: Purpose
+    /// The statement exactly as parsed; its bytes are what the message hashes.
+    let statement: String
+    /// Approve only: the device being approved and its canonical owner key.
+    let label: String?
+    let ownerKey: String?
+
+    /// The furthest ahead a pass may expire, in ms: the hub's and agents' PassAhead, 1 h 2 min.
+    static let passAhead: Int64 = 62 * 60 * 1000
+
+    static func parse(_ body: Any, origin: String, now: Date) throws(DeviceKeyRequest.Refusal) -> PurposeRequest {
+        guard let dict = body as? [String: Any], Set(dict.keys) == ["action", "purpose", "statement"],
+              dict["action"] as? String == "sign",
+              let purposeText = dict["purpose"] as? String,
+              let statement = dict["statement"] as? String else { throw .malformed }
+        guard let purpose = Purpose(rawValue: purposeText) else { throw .purpose }
+        guard let lines = Statement.lines(statement) else { throw .statement }
+        switch purpose {
+        case .unlock:
+            // lab-term-pass-v1\n<origin>\n<b64url session key>\n<expires ms>\n<b64url nonce>
+            guard statement.utf8.count <= 1024, lines.count == 5,
+                  Statement.same(lines[0], "lab-term-pass-v1"), Statement.same(lines[1], origin),
+                  let sessionKey = Base64URL.strict(lines[2]), Statement.isPoint(sessionKey),
+                  let expires = Statement.decimal(lines[3]),
+                  let nonce = Base64URL.strict(lines[4]), nonce.count == 32 else { throw .statement }
+            let nowMs = Int64((now.timeIntervalSince1970 * 1000).rounded(.down))
+            guard expires > nowMs, expires <= nowMs + passAhead else { throw .statement }
+            return PurposeRequest(purpose: .unlock, statement: statement, label: nil, ownerKey: nil)
+        case .approve:
+            // lab-term-endorse-v2\n<origin>\n<canonical owner key>\n<label>
+            guard lines.count == 4,
+                  Statement.same(lines[0], "lab-term-endorse-v2"), Statement.same(lines[1], origin),
+                  Statement.isCanonicalOwnerKey(lines[2]), Statement.isLabel(lines[3]) else { throw .statement }
+            return PurposeRequest(purpose: .approve, statement: statement, label: lines[3], ownerKey: lines[2])
+        }
+    }
+
+    /// The version 2 message. The app, never the page, supplies the origin.
+    func message(origin: String) -> Data {
+        let hash = Base64URL.encode(Data(SHA256.hash(data: Data(statement.utf8))))
+        return Data("lab-term-devicekey-v2\n\(purpose.rawValue)\n\(origin)\n\(hash)".utf8)
+    }
+
+    var reason: String {
+        switch purpose {
+        case .unlock: TouchIDReason.unlock
+        case .approve: TouchIDReason.approve(label: label ?? "")
+        }
+    }
+
+    /// Approve only: the code of the key the statement would endorse.
+    var matchingCode: String? { ownerKey.map(MatchingCode.of(canonicalKey:)) }
+}
+
+/// Strict, byte-level checks for version 2 statements, matching the gateway's.
+private enum Statement {
+    /// The lines of a statement split on \n, or nil if it holds any \r. Works on the
+    /// UTF-8 bytes, because Swift treats \r\n as one character.
+    static func lines(_ statement: String) -> [String]? {
+        let bytes = Array(statement.utf8)
+        guard !bytes.contains(0x0D) else { return nil }
+        return bytes.split(separator: 0x0A, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    /// Byte equality: Swift's == would also match canonically equivalent Unicode.
+    static func same(_ a: String, _ b: String) -> Bool {
+        a.utf8.elementsEqual(b.utf8)
+    }
+
+    /// An uncompressed P-256 point on the curve.
+    static func isPoint(_ raw: Data) -> Bool {
+        raw.count == 65 && raw.first == 0x04 && (try? P256.Signing.PublicKey(x963Representation: raw)) != nil
+    }
+
+    /// The canonical decimal form: digits only, no leading zero, at most 19 digits, fits in Int64.
+    static func decimal(_ text: String) -> Int64? {
+        let bytes = Array(text.utf8)
+        guard (1...19).contains(bytes.count), bytes[0] != UInt8(ascii: "0"),
+              bytes.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) else { return nil }
+        return Int64(text)
+    }
+
+    /// The hub's validLabel: 1 to 40 of A–Z, a–z, 0–9, space, '.', '_' and '-'.
+    static func isLabel(_ text: String) -> Bool {
+        let bytes = Array(text.utf8)
+        return (1...40).contains(bytes.count) && bytes.allSatisfy { byte in
+            switch byte {
+            case UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "0")...UInt8(ascii: "9"),
+                 UInt8(ascii: " "), UInt8(ascii: "."), UInt8(ascii: "_"), UInt8(ascii: "-"): true
+            default: false
+            }
+        }
+    }
+
+    /// The hub's canonical owner-key JSON, byte for byte: the key is read, checked as the
+    /// hub checks it, written again in canonical form and compared with the text given.
+    static func isCanonicalOwnerKey(_ text: String) -> Bool {
+        guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              let kind = object["kind"] as? String, let publicKeyText = object["publicKey"] as? String,
+              let publicKey = Base64URL.strict(publicKeyText), isPoint(publicKey) else { return false }
+        let canonical: String
+        switch kind {
+        case "devicekey":
+            guard object.count == 2 else { return false }
+            canonical = MatchingCode.canonicalDeviceKey(publicKey: publicKey)
+        case "passkey":
+            guard object.count == 3, let idText = object["credentialId"] as? String,
+                  let id = Base64URL.strict(idText), (16...1023).contains(id.count) else { return false }
+            canonical = #"{"kind":"passkey","credentialId":"\#(Base64URL.encode(id))","publicKey":"\#(Base64URL.encode(publicKey))"}"#
+        default:
+            return false
+        }
+        return same(canonical, text)
+    }
 }
 
 struct DeviceKeyError: Error, Equatable, Sendable {
@@ -128,11 +287,11 @@ struct SecureEnclaveSigner: DeviceKeySigner {
     /// Lookup, creation and deletion run one at a time, so two first requests cannot make two keys.
     private static let lock = NSLock()
 
-    func sign(_ message: Data) async throws -> (publicKey: Data, signature: Data) {
+    func sign(_ message: Data, reason: String) async throws -> (publicKey: Data, signature: Data) {
         let tag = tag, stateKey = stateKey
         return try await Task.detached {
             let context = LAContext()
-            context.localizedReason = "Unlock the lab terminal"
+            context.localizedReason = reason
             let key = try Self.lock.withLock { try Self.loadOrCreate(tag: tag, stateKey: stateKey, context: context) }
             guard let pub = SecKeyCopyPublicKey(key),
                   let publicKey = SecKeyCopyExternalRepresentation(pub, nil) as Data?, publicKey.count == 65 else {
@@ -179,6 +338,28 @@ struct SecureEnclaveSigner: DeviceKeySigner {
         guard status == errSecSuccess || status == errSecItemNotFound else { return false }
         UserDefaults.standard.removeObject(forKey: stateKey)
         return true
+    }
+
+    /// Settings' own code (PBc): the existing key's public half, or nil if there is no key.
+    /// Never creates a key and never asks for Touch ID: reading a public key needs neither.
+    func existingPublicKey() async -> Data? {
+        let tag = tag
+        return await Task.detached { () -> Data? in
+            Self.lock.withLock {
+                let context = LAContext()
+                context.interactionNotAllowed = true
+                var query = Self.baseQuery(tag: tag)
+                query[kSecReturnRef as String] = true
+                query[kSecUseAuthenticationContext as String] = context
+                var item: CFTypeRef?
+                guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let item,
+                      CFGetTypeID(item) == SecKeyGetTypeID() else { return nil }
+                let key = item as! SecKey // checked just above
+                guard let pub = SecKeyCopyPublicKey(key),
+                      let publicKey = SecKeyCopyExternalRepresentation(pub, nil) as Data?, publicKey.count == 65 else { return nil }
+                return publicKey
+            }
+        }.value
     }
 
     /// Settings' escape hatch: forget the terminal key, so the phone pairs again with a new one.

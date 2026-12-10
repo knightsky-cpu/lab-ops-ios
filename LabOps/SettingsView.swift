@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var confirmingClear = false
     @State private var confirmingKeyReset = false
     @State private var keyResetDone = false
+    @State private var ownCode: String?
 
     init(app: AppModel) {
         self.app = app
@@ -55,13 +56,16 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    LabeledContent("This iPhone's code") {
+                        Text(ownCode ?? "…").monospaced()
+                    }
                     Button("Reset terminal key", role: .destructive) { confirmingKeyReset = true }
                 } header: {
-                    Text("Terminal")
+                    Text("Terminal key")
                 } footer: {
                     Text(keyResetDone
                          ? "Done. Open the Terminal tab and pair this iPhone again with a code from another device."
-                         : "Forgets this iPhone's Touch ID key for the lab terminal. Use it if Touch ID stops unlocking the terminal; then pair again.")
+                         : "When another device approves this iPhone, its Lab Ops app shows this code. Reset forgets this iPhone's Touch ID key for the lab terminal. Use it if Touch ID stops unlocking the terminal; then pair again.")
                 }
 
                 Section {
@@ -103,7 +107,10 @@ struct SettingsView: View {
             }
             .confirmationDialog("Reset the terminal key?", isPresented: $confirmingKeyReset, titleVisibility: .visible) {
                 Button("Reset", role: .destructive) {
-                    Task { keyResetDone = await SecureEnclaveSigner.app.reset() }
+                    Task {
+                        keyResetDone = await SecureEnclaveSigner.app.reset()
+                        await loadOwnCode()
+                    }
                 }
             } message: {
                 Text("This iPhone will need to pair with the terminal again.")
@@ -117,6 +124,13 @@ struct SettingsView: View {
             }
         }
         .interactiveDismissDisabled(app.config == nil)
+        .task { await loadOwnCode() }
+    }
+
+    /// PBc: this iPhone's own matching code, from its Secure Enclave public key in canonical
+    /// device-key form, or "No key yet". Reading it needs no Touch ID.
+    private func loadOwnCode() async {
+        ownCode = MatchingCode.ownCode(publicKey: await SecureEnclaveSigner.app.existingPublicKey())
     }
 
     private func save() {

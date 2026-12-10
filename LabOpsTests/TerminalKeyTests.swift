@@ -7,6 +7,8 @@ import Testing
 final class SoftwareSigner: DeviceKeySigner, @unchecked Sendable {
     let key: SecKey
     var signed: [Data] = []
+    /// The Touch ID text each signature asked with (PBc).
+    var reasons: [String] = []
     var failure: (any Error)?
 
     init() {
@@ -15,9 +17,10 @@ final class SoftwareSigner: DeviceKeySigner, @unchecked Sendable {
         key = SecKeyCreateRandomKey(attributes as CFDictionary, nil)!
     }
 
-    func sign(_ message: Data) async throws -> (publicKey: Data, signature: Data) {
+    func sign(_ message: Data, reason: String) async throws -> (publicKey: Data, signature: Data) {
         if let failure { throw failure }
         signed.append(message)
+        reasons.append(reason)
         let publicKey = SecKeyCopyExternalRepresentation(SecKeyCopyPublicKey(key)!, nil)! as Data
         return (publicKey, SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, message as CFData, nil)! as Data)
     }
