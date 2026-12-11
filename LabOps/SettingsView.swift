@@ -92,6 +92,18 @@ struct SettingsView: View {
                             .foregroundStyle(.red)
                     }
                 }
+
+                // Owner rule: nothing in the top-right corner (the Duo's island covers it),
+                // so Save sits at the bottom of the form instead of in the toolbar.
+                Section {
+                    Button(action: save) {
+                        Text("Save").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -100,9 +112,6 @@ struct SettingsView: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
                     }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
                 }
             }
             .confirmationDialog("Reset the terminal key?", isPresented: $confirmingKeyReset, titleVisibility: .visible) {
