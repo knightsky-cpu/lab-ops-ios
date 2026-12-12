@@ -269,6 +269,13 @@ enum KeyInvalidation {
         guard let savedState, let currentState else { return false }
         return savedState != currentState
     }
+
+    /// What to report after the key delete that follows a confirmed change: `reset` only
+    /// if the key is really gone. A failed delete leaves the old key in place, so say
+    /// `failed` rather than ask the owner to pair again against a key that still loops.
+    static func error(afterDelete deleted: Bool) -> DeviceKeyError {
+        deleted ? .reset : .failed
+    }
 }
 
 /// A non-exportable Secure Enclave key that needs Touch ID (or Face ID) for every
@@ -309,8 +316,8 @@ struct SecureEnclaveSigner: DeviceKeySigner {
             error?.release()
             let saved = UserDefaults.standard.data(forKey: stateKey)
             if KeyInvalidation.confirmed(savedState: saved, currentState: Self.biometryState()) {
-                Self.lock.withLock { Self.delete(tag: tag, stateKey: stateKey) }
-                throw DeviceKeyError.reset
+                let deleted = Self.lock.withLock { Self.delete(tag: tag, stateKey: stateKey) }
+                throw KeyInvalidation.error(afterDelete: deleted)
             }
             throw DeviceKeyError.cancelled
         }.value

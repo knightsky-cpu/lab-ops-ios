@@ -169,4 +169,10 @@ struct KeyInvalidationTests {
         #expect(!KeyInvalidation.confirmed(savedState: a, currentState: nil))
         #expect(!KeyInvalidation.confirmed(savedState: nil, currentState: nil))
     }
+
+    // LOA-N2: a delete that failed leaves the old key, so it must not be reported as reset.
+    @Test func aFailedKeyDeleteIsNotReportedAsReset() {
+        #expect(KeyInvalidation.error(afterDelete: false) == .failed)
+        #expect(KeyInvalidation.error(afterDelete: true) == .reset)
+    }
 }
