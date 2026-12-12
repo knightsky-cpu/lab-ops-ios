@@ -343,8 +343,9 @@ struct SecureEnclaveSigner: DeviceKeySigner {
 
     /// Deletes the key and its record. The record is cleared only once the key is gone.
     @discardableResult
-    static func delete(tag: Data, stateKey: String, defaults: UserDefaults) -> Bool {
-        let status = SecItemDelete(baseQuery(tag: tag) as CFDictionary)
+    static func delete(tag: Data, stateKey: String, defaults: UserDefaults,
+                       deleteItem: (CFDictionary) -> OSStatus = { SecItemDelete($0) }) -> Bool {
+        let status = deleteItem(baseQuery(tag: tag) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { return false }
         defaults.removeObject(forKey: stateKey)
         return true

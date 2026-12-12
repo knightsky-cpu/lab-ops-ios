@@ -115,7 +115,7 @@ struct SettingsView: View {
             .confirmationDialog("Reset the terminal key?", isPresented: $confirmingKeyReset, titleVisibility: .visible) {
                 Button("Reset", role: .destructive) {
                     Task {
-                        keyResetResult = await TerminalKeyReset.run { await SecureEnclaveSigner.app.reset() }
+                        keyResetResult = await SecureEnclaveSigner.app.reset()
                         await loadOwnCode()
                     }
                 }
@@ -154,18 +154,13 @@ struct SettingsView: View {
 
 /// The Settings "Reset terminal key" action and the words it leaves on screen.
 enum TerminalKeyReset {
-    /// Runs the reset and returns whether the key is really gone.
-    static func run(_ reset: @Sendable () async -> Bool) async -> Bool {
-        await reset()
-    }
-
     /// The footer under the reset button: the usual help, or the outcome of the last reset.
     static func footer(result: Bool?) -> String {
         if result == true {
             return "Done. Open the Terminal tab and pair this iPhone again with a code from another device."
         }
         if result == false {
-            return "Could not reset the terminal key; it is still in place. Try again. If it keeps failing, restart the app."
+            return "Could not reset the terminal key; it may still be in place. Try again."
         }
         return "When another device approves this iPhone, its Lab Ops app shows this code. Reset forgets this iPhone's Touch ID key for the lab terminal. Use it if Touch ID stops unlocking the terminal; then pair again."
     }

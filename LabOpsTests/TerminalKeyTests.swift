@@ -186,21 +186,28 @@ struct SignerRecordTests {
     let signer: SecureEnclaveSigner
     let saved = Data([1, 2, 3])
 
+    let suite: String
+
     init() {
-        let suite = "labops.tests.\(UUID().uuidString)"
+        suite = "labops.tests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suite)!
         signer = SecureEnclaveSigner(tag: Data("labops.tests.\(UUID().uuidString)".utf8), stateKey: "state", defaults: defaults)
     }
 
+    // Each test gets its own suite; remove it so no plist is left behind.
+    func cleanUp() { defaults.removePersistentDomain(forName: suite) }
+
     // N1: a key made while the fingerprint state cannot be read (a lockout) must not
     // leave an older record, which would later pass for the new key's record.
     @Test func aNewKeyWithNoReadableStateClearsAnOlderRecord() {
+        defer { cleanUp() }
         defaults.set(saved, forKey: "state")
         SecureEnclaveSigner.recordState(nil, stateKey: "state", defaults: defaults)
         #expect(defaults.data(forKey: "state") == nil)
     }
 
     @Test func aNewKeyRecordsTheCurrentState() {
+        defer { cleanUp() }
         let current = Data([9, 9])
         defaults.set(saved, forKey: "state")
         SecureEnclaveSigner.recordState(current, stateKey: "state", defaults: defaults)
@@ -212,32 +219,46 @@ struct SignerRecordTests {
 
     // T1: reset forgets the key and its record, and a missing key still counts as gone.
     @Test func resetClearsTheRecordAndReportsTheKeyGone() async {
+        defer { cleanUp() }
         defaults.set(saved, forKey: "state")
         #expect(await signer.reset())
         #expect(defaults.data(forKey: "state") == nil)
         #expect(await signer.existingPublicKey() == nil)
     }
 
-    @Test func deleteClearsTheRecordOnlyWhenTheKeyIsGone() {
+    @Test func deleteClearsTheRecordWhenTheKeyIsGone() {
+        defer { cleanUp() }
         defaults.set(saved, forKey: "state")
         #expect(SecureEnclaveSigner.delete(tag: signer.tag, stateKey: "state", defaults: defaults))
         #expect(defaults.data(forKey: "state") == nil)
+    }
+
+    @Test func deleteTreatsAMissingKeyAsGoneAndClearsTheRecord() {
+        defer { cleanUp() }
+        defaults.set(saved, forKey: "state")
+        #expect(SecureEnclaveSigner.delete(tag: signer.tag, stateKey: "state", defaults: defaults, deleteItem: { _ in errSecItemNotFound }))
+        #expect(defaults.data(forKey: "state") == nil)
+    }
+
+    @Test func aFailedDeleteKeepsTheRecordAndReturnsFalse() {
+        defer { cleanUp() }
+        defaults.set(saved, forKey: "state")
+        #expect(!SecureEnclaveSigner.delete(tag: signer.tag, stateKey: "state", defaults: defaults, deleteItem: { _ in errSecInteractionNotAllowed }))
+        #expect(defaults.data(forKey: "state") == saved)
     }
 }
 
 struct TerminalKeyResetTests {
     // N3 (first half): a failed reset must say so.
-    @Test func aFailedResetShowsAMessage() async {
-        let failed = await TerminalKeyReset.run { false }
-        #expect(!failed)
-        let text = TerminalKeyReset.footer(result: failed)
+    @Test func aFailedResetShowsAMessage() {
+        let text = TerminalKeyReset.footer(result: false)
         #expect(text.hasPrefix("Could not reset"))
+        #expect(text == "Could not reset the terminal key; it may still be in place. Try again.")
         #expect(text != TerminalKeyReset.footer(result: nil))
     }
 
-    @Test func aSuccessfulResetSaysToPairAgain() async {
-        let done = await TerminalKeyReset.run { true }
-        #expect(TerminalKeyReset.footer(result: done).hasPrefix("Done."))
+    @Test func aSuccessfulResetSaysToPairAgain() {
+        #expect(TerminalKeyReset.footer(result: true).hasPrefix("Done."))
         #expect(TerminalKeyReset.footer(result: nil).hasPrefix("When another device"))
     }
 }
