@@ -176,3 +176,68 @@ struct KeyInvalidationTests {
         #expect(KeyInvalidation.error(afterDelete: true) == .reset)
     }
 }
+
+// HZ-I: the signer's saved fingerprint-set record and the Settings reset. The Secure
+// Enclave itself (making a key, signing, a real fingerprint change) cannot run in the
+// simulator, so these cover the record handling and the reset outcome around it.
+@Suite(.serialized)
+struct SignerRecordTests {
+    let defaults: UserDefaults
+    let signer: SecureEnclaveSigner
+    let saved = Data([1, 2, 3])
+
+    init() {
+        let suite = "labops.tests.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)!
+        signer = SecureEnclaveSigner(tag: Data("labops.tests.\(UUID().uuidString)".utf8), stateKey: "state", defaults: defaults)
+    }
+
+    // N1: a key made while the fingerprint state cannot be read (a lockout) must not
+    // leave an older record, which would later pass for the new key's record.
+    @Test func aNewKeyWithNoReadableStateClearsAnOlderRecord() {
+        defaults.set(saved, forKey: "state")
+        SecureEnclaveSigner.recordState(nil, stateKey: "state", defaults: defaults)
+        #expect(defaults.data(forKey: "state") == nil)
+    }
+
+    @Test func aNewKeyRecordsTheCurrentState() {
+        let current = Data([9, 9])
+        defaults.set(saved, forKey: "state")
+        SecureEnclaveSigner.recordState(current, stateKey: "state", defaults: defaults)
+        #expect(defaults.data(forKey: "state") == current)
+        defaults.removeObject(forKey: "state")
+        SecureEnclaveSigner.recordState(current, stateKey: "state", defaults: defaults)
+        #expect(defaults.data(forKey: "state") == current)
+    }
+
+    // T1: reset forgets the key and its record, and a missing key still counts as gone.
+    @Test func resetClearsTheRecordAndReportsTheKeyGone() async {
+        defaults.set(saved, forKey: "state")
+        #expect(await signer.reset())
+        #expect(defaults.data(forKey: "state") == nil)
+        #expect(await signer.existingPublicKey() == nil)
+    }
+
+    @Test func deleteClearsTheRecordOnlyWhenTheKeyIsGone() {
+        defaults.set(saved, forKey: "state")
+        #expect(SecureEnclaveSigner.delete(tag: signer.tag, stateKey: "state", defaults: defaults))
+        #expect(defaults.data(forKey: "state") == nil)
+    }
+}
+
+struct TerminalKeyResetTests {
+    // N3 (first half): a failed reset must say so.
+    @Test func aFailedResetShowsAMessage() async {
+        let failed = await TerminalKeyReset.run { false }
+        #expect(!failed)
+        let text = TerminalKeyReset.footer(result: failed)
+        #expect(text.hasPrefix("Could not reset"))
+        #expect(text != TerminalKeyReset.footer(result: nil))
+    }
+
+    @Test func aSuccessfulResetSaysToPairAgain() async {
+        let done = await TerminalKeyReset.run { true }
+        #expect(TerminalKeyReset.footer(result: done).hasPrefix("Done."))
+        #expect(TerminalKeyReset.footer(result: nil).hasPrefix("When another device"))
+    }
+}

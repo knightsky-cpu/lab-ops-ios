@@ -285,6 +285,9 @@ struct SecureEnclaveSigner: DeviceKeySigner {
     let tag: Data
     /// Where the fingerprint-set state at key creation is kept (not a secret).
     let stateKey: String
+    /// Where the record lives; tests pass a throwaway suite.
+    /// UserDefaults is thread-safe; the compiler just does not know it for this SDK type.
+    nonisolated(unsafe) var defaults: UserDefaults = .standard
 
     static let app: SecureEnclaveSigner = {
         let base = (Bundle.main.bundleIdentifier ?? "labops") + ".terminal.devicekey"
@@ -295,11 +298,11 @@ struct SecureEnclaveSigner: DeviceKeySigner {
     private static let lock = NSLock()
 
     func sign(_ message: Data, reason: String) async throws -> (publicKey: Data, signature: Data) {
-        let tag = tag, stateKey = stateKey
+        let tag = tag, stateKey = stateKey, defaults = defaults
         return try await Task.detached {
             let context = LAContext()
             context.localizedReason = reason
-            let key = try Self.lock.withLock { try Self.loadOrCreate(tag: tag, stateKey: stateKey, context: context) }
+            let key = try Self.lock.withLock { try Self.loadOrCreate(tag: tag, stateKey: stateKey, defaults: defaults, context: context) }
             guard let pub = SecKeyCopyPublicKey(key),
                   let publicKey = SecKeyCopyExternalRepresentation(pub, nil) as Data?, publicKey.count == 65 else {
                 throw DeviceKeyError.failed
@@ -308,15 +311,15 @@ struct SecureEnclaveSigner: DeviceKeySigner {
             if let signature = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, message as CFData, &error) as Data? {
                 // A success proves the current fingerprints match the key: record them if
                 // nothing is recorded (a reinstall keeps the key but drops the record).
-                if UserDefaults.standard.data(forKey: stateKey) == nil, let state = Self.biometryState() {
-                    UserDefaults.standard.set(state, forKey: stateKey)
+                if defaults.data(forKey: stateKey) == nil, let state = Self.biometryState() {
+                    defaults.set(state, forKey: stateKey)
                 }
                 return (publicKey, signature)
             }
             error?.release()
-            let saved = UserDefaults.standard.data(forKey: stateKey)
+            let saved = defaults.data(forKey: stateKey)
             if KeyInvalidation.confirmed(savedState: saved, currentState: Self.biometryState()) {
-                let deleted = Self.lock.withLock { Self.delete(tag: tag, stateKey: stateKey) }
+                let deleted = Self.lock.withLock { Self.delete(tag: tag, stateKey: stateKey, defaults: defaults) }
                 throw KeyInvalidation.error(afterDelete: deleted)
             }
             throw DeviceKeyError.cancelled
@@ -340,11 +343,21 @@ struct SecureEnclaveSigner: DeviceKeySigner {
 
     /// Deletes the key and its record. The record is cleared only once the key is gone.
     @discardableResult
-    private static func delete(tag: Data, stateKey: String) -> Bool {
+    static func delete(tag: Data, stateKey: String, defaults: UserDefaults) -> Bool {
         let status = SecItemDelete(baseQuery(tag: tag) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { return false }
-        UserDefaults.standard.removeObject(forKey: stateKey)
+        defaults.removeObject(forKey: stateKey)
         return true
+    }
+
+    /// Keeps the fingerprint-set record in step with a key just made. No readable state
+    /// (for example during a biometric lockout) must not leave an older record in place.
+    static func recordState(_ state: Data?, stateKey: String, defaults: UserDefaults) {
+        if let state {
+            defaults.set(state, forKey: stateKey)
+        } else {
+            defaults.removeObject(forKey: stateKey)
+        }
     }
 
     /// Settings' own code (PBc): the existing key's public half, or nil if there is no key.
@@ -371,11 +384,11 @@ struct SecureEnclaveSigner: DeviceKeySigner {
 
     /// Settings' escape hatch: forget the terminal key, so the phone pairs again with a new one.
     func reset() async -> Bool {
-        let tag = tag, stateKey = stateKey
-        return await Task.detached { Self.lock.withLock { Self.delete(tag: tag, stateKey: stateKey) } }.value
+        let tag = tag, stateKey = stateKey, defaults = defaults
+        return await Task.detached { Self.lock.withLock { Self.delete(tag: tag, stateKey: stateKey, defaults: defaults) } }.value
     }
 
-    private static func loadOrCreate(tag: Data, stateKey: String, context: LAContext) throws -> SecKey {
+    private static func loadOrCreate(tag: Data, stateKey: String, defaults: UserDefaults, context: LAContext) throws -> SecKey {
         var query = baseQuery(tag: tag)
         query[kSecReturnRef as String] = true
         query[kSecUseAuthenticationContext as String] = context
@@ -402,7 +415,7 @@ struct SecureEnclaveSigner: DeviceKeySigner {
             throw DeviceKeyError.unavailable
         }
         // Remember which fingerprints the key was made for, to recognise a real invalidation.
-        if let state = biometryState() { UserDefaults.standard.set(state, forKey: stateKey) }
+        recordState(biometryState(), stateKey: stateKey, defaults: defaults)
         // Look the new key up again through the context, so its Touch ID prompt shows our reason.
         var fresh: CFTypeRef?
         if SecItemCopyMatching(query as CFDictionary, &fresh) == errSecSuccess, let fresh {
